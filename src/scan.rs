@@ -136,6 +136,10 @@ fn scan_list(
 /// Phase 1 recognizes two explicit forms and reports other matching forms for
 /// manual review. It never changes the input source.
 pub fn scan_source(source: &str, handle: &str) -> Result<Vec<Finding>, String> {
+    if handle.trim().is_empty() {
+        return Err("Maintainer handle must not be empty".to_string());
+    }
+
     let parsed = rnix::Root::parse(source);
     if !parsed.errors().is_empty() {
         return Err(format!("Nix parse error: {:?}", parsed.errors()));

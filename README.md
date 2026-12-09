@@ -6,14 +6,12 @@ Senior Design project: a conservative source-analysis and rewriting tool for rou
 
 Can a syntax-aware tool automate routine Nixpkgs maintainer cleanup while refusing cases where an automatic edit would be ambiguous or unsafe?
 
-## Current status — Phase 1 checkpoint
-
-This repository is intentionally at an early checkpoint.
+## Current status
 
 The current prototype can:
 
 - parse a Nix source file with `rnix`;
-- find `maintainers` attributes;
+- find `meta.maintainers` and `meta = { maintainers = ...; }` in literal attribute sets passed to `stdenv.mkDerivation`;
 - recognize explicit `lib.maintainers.<handle>` references;
 - recognize the common `with lib.maintainers; [ ... ]` form;
 - report computed or ambiguous maintainer expressions for manual review;
@@ -42,7 +40,7 @@ maintainers = makeMaintainers alice;
 
 The design goal is therefore **safe automation, not maximum automation**.
 
-## Running the Phase 1 prototype
+## Running the scanner
 
 Prerequisites: Rust/Cargo 1.77 or newer (required by the `rowan` dependency) and Git.
 
@@ -50,13 +48,13 @@ Prerequisites: Rust/Cargo 1.77 or newer (required by the `rowan` dependency) and
 cargo run -- alice sandbox/rnix-parse/example.nix
 ```
 
-Expected style of output:
+Expected output:
 
 ```text
 line 7: direct reference: lib.maintainers.alice
-line 12: scoped reference: alice
-line 18: manual review: makeMaintainers alice
 ```
+
+The other two examples are under `passthru` and are ignored. To see a scoped or manual-review finding in package metadata, run the same command with `tests/fixtures/scoped.nix` or `tests/fixtures/computed.nix`.
 
 Run tests with:
 
@@ -64,12 +62,10 @@ Run tests with:
 cargo test
 ```
 
-> Verified on 2026-10-05 with Rust 1.85.1: all 4 tests in `tests/scan.rs` pass, and the demo command above produces exactly the output shown.
-
-## Known limitations (Phase 1)
+## Known limitations
 
 - Manual-review matching is a plain substring check, so searching for `alice` also flags `lib.maintainers.malice`. These cases are only reported, never acted on.
-- Any attribute named `maintainers` is scanned, not only package `meta.maintainers`. Restricting this to real package metadata is planned as Issue #2.
+- Package recognition is syntactic. Other constructors and computed package arguments are skipped. The scanner does not resolve aliases or shadowed names.
 
 ## Semester roadmap
 

@@ -60,3 +60,11 @@ stdenv.mkDerivation {
     let findings = scan_source(source, "alice").expect("source should parse");
     assert!(findings.is_empty());
 }
+
+#[test]
+fn only_reports_package_metadata() {
+    let source = include_str!("fixtures/metadata-context.nix");
+    let findings = scan_source(source, "alice").expect("source should parse");
+    assert_eq!(findings.len(), 1, "{findings:#?}");
+    assert_eq!(findings[0].kind, FindingKind::Scoped);
+}

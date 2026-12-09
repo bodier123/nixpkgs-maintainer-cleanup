@@ -163,3 +163,145 @@ fn does_not_follow_tracked_links_or_replaced_parent_directories() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("pkgs/candidate.nix"));
     assert!(!String::from_utf8_lossy(&output.stdout).contains("remove:"));
 }
+
+fn apply(repo: &Repo) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_nixpkgs-maintainer-cleanup"))
+        .args(["--apply", "alice"])
+        .arg(&repo.0)
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn apply_writes_the_preview_and_a_clean_repeat_is_a_noop() {
+    let repo = Repo::new("apply-preview");
+    let before = include_str!("fixtures/preview/before.nix");
+    let after = include_str!("fixtures/preview/after.nix");
+    repo.write("pkg with spaces.nix", before);
+    repo.write("pkgs/simple.nix", SIMPLE);
+    repo.write("review.nix", COMPUTED);
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "-qm", "input"]);
+    let index = fs::read(repo.0.join(".git/index")).unwrap();
+    let preview = dry_run("alice", &repo.0);
+    assert!(preview.status.success());
+    let output = apply(&repo);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(output.stdout.starts_with(&preview.stdout));
+    assert_eq!(fs::read(repo.0.join(".git/index")).unwrap(), index);
+    assert_eq!(
+        fs::read_to_string(repo.0.join("pkg with spaces.nix")).unwrap(),
+        after
+    );
+    assert_eq!(
+        fs::read_to_string(repo.0.join("pkgs/simple.nix")).unwrap(),
+        SIMPLE.replace("lib.maintainers.alice", "")
+    );
+    assert_eq!(
+        fs::read_to_string(repo.0.join("review.nix")).unwrap(),
+        COMPUTED
+    );
+    assert_eq!(
+        repo.git(&["diff", "--name-only"]),
+        b"pkg with spaces.nix\npkgs/simple.nix\n"
+    );
+    let second_preview = dry_run("alice", &repo.0);
+    assert!(second_preview.status.success());
+    assert!(String::from_utf8_lossy(&second_preview.stdout).contains("Proposed removals: 0."));
+    repo.git(&["commit", "-qam", "accept edits"]);
+    let repeat = apply(&repo);
+    assert!(repeat.status.success());
+    assert!(String::from_utf8_lossy(&repeat.stdout).contains("Applied 0 removals in 0 files."));
+    assert!(repo.git(&["status", "--porcelain"]).is_empty());
+}
+
+#[test]
+fn apply_refuses_staged_unstaged_and_untracked_changes() {
+    for change in ["staged", "unstaged", "untracked"] {
+        let repo = Repo::new(change);
+        repo.write("a.nix", SIMPLE);
+        repo.write("notes", "original");
+        repo.git(&["add", "."]);
+        repo.git(&["commit", "-qm", "input"]);
+        let name = if change == "untracked" {
+            "extra"
+        } else {
+            "notes"
+        };
+        repo.write(name, "my change");
+        if change == "staged" {
+            repo.git(&["add", "notes"]);
+        }
+        let index = fs::read(repo.0.join(".git/index")).unwrap();
+        let output = apply(&repo);
+        assert_eq!(output.status.code(), Some(2));
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("clean checkout"),
+            "{change}"
+        );
+        assert_eq!(fs::read_to_string(repo.0.join("a.nix")).unwrap(), SIMPLE);
+        assert_eq!(fs::read_to_string(repo.0.join(name)).unwrap(), "my change");
+        assert_eq!(fs::read(repo.0.join(".git/index")).unwrap(), index);
+    }
+}
+
+#[test]
+fn apply_leaves_earlier_files_untouched_when_the_scan_is_incomplete() {
+    let repo = Repo::new("apply-invalid");
+    repo.write("a.nix", SIMPLE);
+    repo.write("z.nix", "{");
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "-qm", "input"]);
+    let output = apply(&repo);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Nix parse error"));
+    assert!(repo.git(&["status", "--porcelain"]).is_empty());
+}
+
+#[test]
+fn apply_refuses_index_flags_that_hide_local_edits() {
+    let repo = Repo::new("apply-hidden");
+    repo.write("a.nix", SIMPLE);
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "-qm", "input"]);
+    repo.git(&["update-index", "--assume-unchanged", "a.nix"]);
+    let edited = format!("# local change\n{SIMPLE}");
+    repo.write("a.nix", &edited);
+    assert!(repo.git(&["status", "--porcelain"]).is_empty());
+    let output = apply(&repo);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("assume-unchanged"));
+    assert_eq!(fs::read_to_string(repo.0.join("a.nix")).unwrap(), edited);
+}
+
+#[cfg(unix)]
+#[test]
+fn apply_preserves_permissions_and_leaves_a_hard_link_untouched() {
+    use std::os::unix::fs::PermissionsExt;
+    let repo = Repo::new("apply-hardlink");
+    repo.write("pkg.nix", SIMPLE);
+    let file = repo.0.join("pkg.nix");
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o751)).unwrap();
+    fs::hard_link(&file, repo.0.join("original.txt")).unwrap();
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "-qm", "input"]);
+    let output = apply(&repo);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(
+        fs::metadata(file).unwrap().permissions().mode() & 0o777,
+        0o751
+    );
+    assert_eq!(
+        fs::read_to_string(repo.0.join("original.txt")).unwrap(),
+        SIMPLE
+    );
+    assert_eq!(repo.git(&["diff", "--name-only"]), b"pkg.nix\n");
+}

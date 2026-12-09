@@ -16,7 +16,8 @@ The current prototype can:
 - recognize the common `with lib.maintainers; [ ... ]` form;
 - report computed or ambiguous maintainer expressions for manual review;
 - preview single-file removals on stdout;
-- report proposed removals and manual-review findings across a Git checkout with a read-only dry run.
+- report proposed removals and manual-review findings across a Git checkout with a read-only dry run;
+- apply the previewed removals to a clean checkout with an explicit `--apply`.
 
 The purpose of Phase 1 is to prove that syntax-aware detection is practical and to establish the repository, project scope, and safety model before implementing edits.
 
@@ -86,6 +87,20 @@ The path can be the checkout root or a directory inside it. Git supplies the tra
 Stdout lists each proposed removal and manual-review finding with a repository-relative path and original line number. Use `--preview` on an individual file to see its complete proposed source. To try the dry run against this project's fixtures, use `.` as the checkout path.
 
 A completed scan exits with status 0, including when it finds items for manual review. If a tracked candidate is missing, unreadable, conflicted, reached through a symlink, or cannot be parsed, the command identifies it on stderr, continues with the remaining files, and exits with status 2. The final file count includes successfully scanned files.
+
+## Applying the checkout preview
+
+```bash
+cargo run --locked --quiet -- --dry-run alice /path/to/nixpkgs
+cargo run --locked --quiet -- --apply alice /path/to/nixpkgs
+git -C /path/to/nixpkgs diff
+```
+
+Apply requires a clean checkout, including the index, working tree, and nonignored untracked files. It refuses index entries marked assume-unchanged or skip-worktree because Git can hide local edits on those paths. Ignored files are outside the inventory.
+
+Apply scans the entire checkout with the same rules as dry run. An incomplete scan stops the operation before any package file is written. Manual-review findings stay in the source. Only files with proposed removals are replaced, preserving their permission bits. The edits appear as unstaged changes for inspection with `git diff`. Run dry run again to check that it proposes zero further removals. To repeat apply, first return to a clean checkout.
+
+Apply prepares replacements and backups for changed files in `.nixpkgs-maintainer-cleanup.apply/` at the checkout root. It rechecks each file's original bytes before replacing it by rename. If a write fails, the command attempts to restore earlier replacements and reports any backups needed for recovery. The renames require the targets to be on the checkout root's filesystem. A process or machine crash can interrupt a multi-file apply.
 
 ## Known limitations
 

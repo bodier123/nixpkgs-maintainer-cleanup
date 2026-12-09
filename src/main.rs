@@ -6,23 +6,26 @@ use nixpkgs_maintainer_cleanup::{preview_source, scan_source, FindingKind};
 
 fn usage() {
     eprintln!("usage: nixpkgs-maintainer-cleanup [--preview] HANDLE FILE.nix");
-    eprintln!("       nixpkgs-maintainer-cleanup --dry-run HANDLE CHECKOUT");
+    eprintln!("       nixpkgs-maintainer-cleanup (--dry-run | --apply) HANDLE CHECKOUT");
 }
 
 enum Mode {
     Scan,
     Preview,
-    DryRun,
+    Checkout { apply: bool },
 }
 
 fn main() -> ExitCode {
     let args: Vec<_> = env::args_os().skip(1).collect();
     let (mode, handle, path) = match args.as_slice() {
-        [handle, path] if handle != "--preview" && handle != "--dry-run" => {
+        [handle, path] if handle != "--preview" && handle != "--dry-run" && handle != "--apply" => {
             (Mode::Scan, handle, path)
         }
         [flag, handle, path] if flag == "--preview" => (Mode::Preview, handle, path),
-        [flag, handle, path] if flag == "--dry-run" => (Mode::DryRun, handle, path),
+        [flag, handle, path] if flag == "--dry-run" => {
+            (Mode::Checkout { apply: false }, handle, path)
+        }
+        [flag, handle, path] if flag == "--apply" => (Mode::Checkout { apply: true }, handle, path),
         _ => {
             usage();
             return ExitCode::from(2);
@@ -34,8 +37,8 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     let path = Path::new(path);
-    if let Mode::DryRun = mode {
-        return match checkout::dry_run(handle, path) {
+    if let Mode::Checkout { apply } = mode {
+        return match checkout::run(handle, path, apply) {
             Ok(()) => ExitCode::SUCCESS,
             Err(error) => {
                 eprintln!("{error}");

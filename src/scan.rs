@@ -4,7 +4,7 @@
 //! distinguish explicit maintainer-list syntax from expressions that should be
 //! left for manual review. Source rewriting is a later project phase.
 
-use rnix::ast;
+use rnix::ast::{self, HasEntry};
 use rowan::ast::AstNode;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -130,8 +130,42 @@ fn scan_list(
     }
 }
 
-/// Scan one Nix source file for references to `handle` in attributes whose
-/// final name is `maintainers`.
+fn has_path(binding: &ast::AttrpathValue, names: &[&str]) -> bool {
+    binding
+        .attrpath()
+        .and_then(attr_path)
+        .is_some_and(|path| path == names)
+}
+
+fn package_maintainer_bindings(root: ast::Root) -> Vec<ast::AttrpathValue> {
+    let mut bindings = Vec::new();
+    for call in root.syntax().descendants().filter_map(ast::Apply::cast) {
+        let constructor = call.lambda().and_then(static_selection);
+        if !constructor.is_some_and(|path| path == ["stdenv", "mkDerivation"]) {
+            continue;
+        }
+        let Some(ast::Expr::AttrSet(package)) = call.argument().map(unparen) else {
+            continue;
+        };
+        for binding in package.attrpath_values() {
+            if has_path(&binding, &["meta", "maintainers"]) {
+                bindings.push(binding);
+            } else if has_path(&binding, &["meta"]) {
+                if let Some(ast::Expr::AttrSet(meta)) = binding.value().map(unparen) {
+                    bindings.extend(
+                        meta.attrpath_values()
+                            .filter(|field| has_path(field, &["maintainers"])),
+                    );
+                }
+            }
+        }
+    }
+    // A nested derivation can precede its enclosing package's meta binding.
+    bindings.sort_by_key(|binding| start_offset(binding.syntax()));
+    bindings
+}
+
+/// Scan maintainer fields on literal package arguments to `stdenv.mkDerivation`.
 ///
 /// Phase 1 recognizes two explicit forms and reports other matching forms for
 /// manual review. It never changes the input source.
@@ -145,21 +179,9 @@ pub fn scan_source(source: &str, handle: &str) -> Result<Vec<Finding>, String> {
         return Err(format!("Nix parse error: {:?}", parsed.errors()));
     }
 
-    let tree = parsed.tree();
     let mut findings = Vec::new();
 
-    for binding in tree
-        .syntax()
-        .descendants()
-        .filter_map(ast::AttrpathValue::cast)
-    {
-        let Some(path) = binding.attrpath().and_then(attr_path) else {
-            continue;
-        };
-        if path.last().map(String::as_str) != Some("maintainers") {
-            continue;
-        }
-
+    for binding in package_maintainer_bindings(parsed.tree()) {
         let Some(value) = binding.value() else {
             continue;
         };

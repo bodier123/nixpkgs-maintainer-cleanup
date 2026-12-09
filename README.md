@@ -11,7 +11,7 @@ Can a syntax-aware tool automate routine Nixpkgs maintainer cleanup while refusi
 The current prototype can:
 
 - parse a Nix source file with `rnix`;
-- find `meta.maintainers` and `meta = { maintainers = ...; }` in literal attribute sets passed to `stdenv.mkDerivation`;
+- find package maintainer lists in literal sets and `finalAttrs: { ... }` callbacks passed to recognized Nixpkgs builders;
 - recognize explicit `lib.maintainers.<handle>` references;
 - recognize the common `with lib.maintainers; [ ... ]` form;
 - report computed or ambiguous maintainer expressions for manual review;
@@ -19,7 +19,7 @@ The current prototype can:
 - report proposed removals and manual-review findings across a Git checkout with a read-only dry run;
 - apply the previewed removals to a clean checkout with an explicit `--apply`.
 
-The purpose of Phase 1 is to prove that syntax-aware detection is practical and to establish the repository, project scope, and safety model before implementing edits.
+On five historical upstream removals, the CLI proposed 55 of 67 package memberships for removal. One went to manual review and 11 were missed. See the [coverage comparison](docs/PACKAGE-COVERAGE.md) for per-PR results and limits.
 
 ## Why not use search/replace?
 
@@ -72,7 +72,9 @@ cargo run --quiet -- --preview alice tests/fixtures/preview/before.nix
 
 Stdout contains the complete proposed Nix source. Manual-review findings go to stderr with line numbers from the input. On a parse error the CLI exits with status 2. You can compare stdout byte for byte with `tests/fixtures/preview/after.nix`.
 
-The preview accepts a package function with required `lib` and `stdenv` parameters whose body directly calls `stdenv.mkDerivation` with a literal set. The preview sends recognized matches to manual review when a `let` wraps the constructor, an enclosing set is recursive, or the function uses an aliased parameter pattern. A scoped bare name that also names a parameter or a known Nix global goes to review as well.
+The preview recognizes `stdenv.mkDerivation`, `stdenvNoCC.mkDerivation`, `rustPlatform.buildRustPackage`, and the Go, Python, npm, Dune, and .NET builders listed in [the scanner](src/scan.rs). It accepts a literal package set or a one-argument function returning one. The file's package function must return the builder call and take both `lib` and the builder's first path component as required arguments. This assumes their conventional Nixpkgs meanings.
+
+A surrounding `let` or recursive set can introduce local names. A binding that could change the meaning of `lib`, the builder, or a scoped bare handle sends the item to manual review. This includes ambiguous dynamic bindings, shadowing callback arguments, aliased package parameters, and bare names that collide with known Nix globals.
 
 Each deletion covers exactly one list item. This preserves surrounding spaces, line breaks, and comments, even if removing a whole line's item leaves a blank line. An item containing or next to a comment, or touching a neighboring item without whitespace, stays for review. The tool reparses the edited source before printing it.
 
@@ -102,12 +104,12 @@ Apply scans the entire checkout with the same rules as dry run. An incomplete sc
 
 Apply prepares replacements and backups for changed files in `.nixpkgs-maintainer-cleanup.apply/` at the checkout root. It rechecks each file's original bytes before replacing it by rename. If a write fails, the command attempts to restore earlier replacements and reports any backups needed for recovery. The renames require the targets to be on the checkout root's filesystem. A process or machine crash can interrupt a multi-file apply.
 
-See the [real Nixpkgs evaluation and demo](docs/EVALUATION.md) for a comparison with an upstream maintainer-removal PR.
+The [original evaluation and demo](docs/EVALUATION.md) pins the historical CLI. The [five-PR comparison](docs/PACKAGE-COVERAGE.md) covers the updated implementation.
 
 ## Known limitations
 
 - Manual-review matching is a plain substring check, so searching for `alice` also flags `lib.maintainers.malice`. These cases are only reported, never acted on.
-- Package recognition is syntactic. Other constructors and computed package arguments are skipped. The scanner does not resolve aliases or shadowed names.
+- Package recognition is syntactic. Unlisted builders, shared or computed metadata, and computed package arguments can produce no finding. A zero-removal run can still leave real memberships behind. Before finishing a cleanup, search the checkout for remaining literal mentions, for example with `git grep -n -F -e 'alice' -- '*.nix'`, and inspect them in context.
 
 ## Semester roadmap
 
@@ -121,7 +123,7 @@ See [docs/MILESTONES.md](docs/MILESTONES.md) and [docs/ISSUES.md](docs/ISSUES.md
 
 ## Project layout
 
-- `src/` — Phase 1 Rust parser/scanner.
+- `src/` — Rust scanner, preview, and Git checkout operations.
 - `tests/` — small scanner tests and fixture examples.
 - `sandbox/` — isolated experiments that are not production project code.
 - `notes/` — dated project notes.

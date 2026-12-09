@@ -6,6 +6,7 @@ use rowan::{ast::AstNode, Direction};
 
 pub struct RemovalPreview {
     pub source: String,
+    pub removals: Vec<Finding>,
     pub manual_review: Vec<Finding>,
 }
 
@@ -133,11 +134,12 @@ pub fn preview_source(source: &str, handle: &str) -> Result<RemovalPreview, Stri
             return Err(format!("Cannot preview invalid Nix: {:?}", parsed.errors()));
         }
     }
+    let (manual_review, removals) = findings
+        .into_iter()
+        .partition(|finding| finding.kind == FindingKind::ManualReview);
     Ok(RemovalPreview {
         source: proposed,
-        manual_review: findings
-            .into_iter()
-            .filter(|f| f.kind == FindingKind::ManualReview)
-            .collect(),
+        removals,
+        manual_review,
     })
 }

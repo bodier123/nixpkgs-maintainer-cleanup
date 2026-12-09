@@ -102,6 +102,8 @@ Apply scans the entire checkout with the same rules as dry run. An incomplete sc
 
 Apply prepares replacements and backups for changed files in `.nixpkgs-maintainer-cleanup.apply/` at the checkout root. It rechecks each file's original bytes before replacing it by rename. If a write fails, the command attempts to restore earlier replacements and reports any backups needed for recovery. The renames require the targets to be on the checkout root's filesystem. A process or machine crash can interrupt a multi-file apply.
 
+See the [real Nixpkgs evaluation and demo](docs/EVALUATION.md) for a comparison with an upstream maintainer-removal PR.
+
 ## Known limitations
 
 - Manual-review matching is a plain substring check, so searching for `alice` also flags `lib.maintainers.malice`. These cases are only reported, never acted on.

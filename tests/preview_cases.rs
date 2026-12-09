@@ -32,33 +32,33 @@ fn keeps_ambiguous_items_while_removing_a_separate_safe_member() {
 fn leaves_shadowed_or_unproven_bindings_for_review() {
     let cases = [
         (
-            "{ lib, stdenv, alice }:",
-            "",
+            "{ lib, stdenv, alice }: stdenv.mkDerivation {",
             "with lib.maintainers; [ alice ]",
             "alice",
         ),
         (
-            "{ lib, stdenv }:",
-            "",
+            "{ lib, stdenv }: stdenv.mkDerivation {",
             "with lib.maintainers; [ map ]",
             "map",
         ),
         (
-            "{ lib, stdenv }: let lib = {}; in",
-            "",
+            "{ lib, stdenv }: let lib = {}; in stdenv.mkDerivation {",
             "[ lib.maintainers.alice ]",
             "alice",
         ),
         (
-            "{ lib, stdenv }:",
-            "rec",
+            "{ lib, stdenv }: stdenv.mkDerivation rec { lib = {};",
             "[ lib.maintainers.alice ]",
             "alice",
         ),
-        ("{ stdenv }:", "", "[ lib.maintainers.alice ]", "alice"),
+        (
+            "{ stdenv }: stdenv.mkDerivation {",
+            "[ lib.maintainers.alice ]",
+            "alice",
+        ),
     ];
-    for (prefix, set, value, handle) in cases {
-        let input = format!("{prefix} stdenv.mkDerivation {set} {{ meta.maintainers = {value}; }}");
+    for (prefix, value, handle) in cases {
+        let input = format!("{prefix} meta.maintainers = {value}; }}");
         let result = preview_source(&input, handle).unwrap();
         assert_eq!(result.source, input);
         assert_eq!(result.manual_review.len(), 1, "{input}");

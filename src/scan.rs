@@ -21,7 +21,7 @@ pub struct Finding {
     pub kind: FindingKind,
 }
 
-fn attr_name(attr: ast::Attr) -> Option<String> {
+pub(crate) fn attr_name(attr: ast::Attr) -> Option<String> {
     match attr {
         ast::Attr::Ident(name) => Some(name.syntax().text().to_string()),
         ast::Attr::Str(string) => {
@@ -103,10 +103,7 @@ fn scan_list(
         }
 
         if let Some(path) = static_selection(item.clone()) {
-            if path.len() == 3
-                && path[0] == "lib"
-                && path[1] == "maintainers"
-                && path[2] == handle
+            if path.len() == 3 && path[0] == "lib" && path[1] == "maintainers" && path[2] == handle
             {
                 findings.push(Finding {
                     line,
@@ -134,14 +131,47 @@ fn has_path(binding: &ast::AttrpathValue, names: &[&str]) -> bool {
         .is_some_and(|path| path == names)
 }
 
+// Match the entire builder path. The first component must also be a required
+// package argument before preview will trust it for editing.
+pub(crate) fn package_builder(call: &ast::Apply) -> Option<String> {
+    let path = static_selection(call.lambda()?)?;
+    let parts: Vec<_> = path.iter().map(String::as_str).collect();
+    match parts.as_slice() {
+        ["stdenv" | "stdenvNoCC", "mkDerivation"]
+        | ["rustPlatform", "buildRustPackage"]
+        | ["buildPythonPackage"
+        | "buildPythonApplication"
+        | "buildGoModule"
+        | "buildNpmPackage"
+        | "buildDunePackage"
+        | "buildDotnetModule"]
+        | ["python3Packages" | "pythonPackages", "buildPythonApplication" | "buildPythonPackage"]
+        | ["python3" | "python", "pkgs", "buildPythonApplication" | "buildPythonPackage"] => {
+            Some(path[0].clone())
+        }
+        _ => None,
+    }
+}
+
+pub(crate) fn package_set(call: &ast::Apply) -> Option<ast::AttrSet> {
+    let argument = unparen(call.argument()?);
+    let body = match argument {
+        ast::Expr::Lambda(function) => unparen(function.body()?),
+        other => other,
+    };
+    match body {
+        ast::Expr::AttrSet(set) => Some(set),
+        _ => None,
+    }
+}
+
 fn package_maintainer_bindings(root: ast::Root) -> Vec<ast::AttrpathValue> {
     let mut bindings = Vec::new();
     for call in root.syntax().descendants().filter_map(ast::Apply::cast) {
-        let constructor = call.lambda().and_then(static_selection);
-        if !constructor.is_some_and(|path| path == ["stdenv", "mkDerivation"]) {
+        if package_builder(&call).is_none() {
             continue;
         }
-        let Some(ast::Expr::AttrSet(package)) = call.argument().map(unparen) else {
+        let Some(package) = package_set(&call) else {
             continue;
         };
         for binding in package.attrpath_values() {
@@ -170,7 +200,7 @@ pub fn validate_handle(handle: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Scan maintainer fields on literal package arguments to `stdenv.mkDerivation`.
+/// Scan maintainer fields in literal sets passed to recognized package builders.
 ///
 /// Phase 1 recognizes two explicit forms and reports other matching forms for
 /// manual review. It never changes the input source.

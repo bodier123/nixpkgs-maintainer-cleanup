@@ -162,6 +162,14 @@ fn package_maintainer_bindings(root: ast::Root) -> Vec<ast::AttrpathValue> {
     bindings
 }
 
+/// Validate a handle before scanning a file or checkout.
+pub fn validate_handle(handle: &str) -> Result<(), String> {
+    if handle.trim().is_empty() {
+        return Err("Maintainer handle must not be empty".to_string());
+    }
+    Ok(())
+}
+
 /// Scan maintainer fields on literal package arguments to `stdenv.mkDerivation`.
 ///
 /// Phase 1 recognizes two explicit forms and reports other matching forms for
@@ -175,9 +183,7 @@ pub(crate) fn scan_with(
     handle: &str,
     mut classify: impl FnMut(&ast::Expr, FindingKind) -> FindingKind,
 ) -> Result<Vec<Finding>, String> {
-    if handle.trim().is_empty() {
-        return Err("Maintainer handle must not be empty".to_string());
-    }
+    validate_handle(handle)?;
 
     let parsed = rnix::Root::parse(source);
     if !parsed.errors().is_empty() {

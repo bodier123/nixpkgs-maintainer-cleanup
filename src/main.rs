@@ -1,31 +1,58 @@
-use std::{env, fs, process::ExitCode};
+mod checkout;
+
+use std::{env, fs, path::Path, process::ExitCode};
 
 use nixpkgs_maintainer_cleanup::{preview_source, scan_source, FindingKind};
 
 fn usage() {
     eprintln!("usage: nixpkgs-maintainer-cleanup [--preview] HANDLE FILE.nix");
+    eprintln!("       nixpkgs-maintainer-cleanup --dry-run HANDLE CHECKOUT");
+}
+
+enum Mode {
+    Scan,
+    Preview,
+    DryRun,
 }
 
 fn main() -> ExitCode {
-    let args: Vec<_> = env::args().skip(1).collect();
-    let (preview, handle, path) = match args.as_slice() {
-        [handle, path] if handle != "--preview" => (false, handle, path),
-        [flag, handle, path] if flag == "--preview" => (true, handle, path),
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    let (mode, handle, path) = match args.as_slice() {
+        [handle, path] if handle != "--preview" && handle != "--dry-run" => {
+            (Mode::Scan, handle, path)
+        }
+        [flag, handle, path] if flag == "--preview" => (Mode::Preview, handle, path),
+        [flag, handle, path] if flag == "--dry-run" => (Mode::DryRun, handle, path),
         _ => {
             usage();
             return ExitCode::from(2);
         }
     };
 
+    let Some(handle) = handle.to_str() else {
+        eprintln!("maintainer handle must be UTF-8");
+        return ExitCode::from(2);
+    };
+    let path = Path::new(path);
+    if let Mode::DryRun = mode {
+        return match checkout::dry_run(handle, path) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("{error}");
+                ExitCode::from(2)
+            }
+        };
+    }
+
     let source = match fs::read_to_string(path) {
         Ok(source) => source,
         Err(error) => {
-            eprintln!("could not read {path}: {error}");
+            eprintln!("could not read {}: {error}", path.display());
             return ExitCode::from(2);
         }
     };
 
-    if preview {
+    if let Mode::Preview = mode {
         return match preview_source(&source, handle) {
             Ok(proposal) => {
                 for finding in proposal.manual_review {
@@ -39,7 +66,7 @@ fn main() -> ExitCode {
                 ExitCode::SUCCESS
             }
             Err(error) => {
-                eprintln!("{path}: {error}");
+                eprintln!("{}: {error}", path.display());
                 ExitCode::from(2)
             }
         };
@@ -48,13 +75,16 @@ fn main() -> ExitCode {
     let findings = match scan_source(&source, handle) {
         Ok(findings) => findings,
         Err(error) => {
-            eprintln!("{path}: {error}");
+            eprintln!("{}: {error}", path.display());
             return ExitCode::from(2);
         }
     };
 
     if findings.is_empty() {
-        println!("no maintainer references for '{handle}' found in {path}");
+        println!(
+            "no maintainer references for '{handle}' found in {}",
+            path.display()
+        );
         return ExitCode::SUCCESS;
     }
 

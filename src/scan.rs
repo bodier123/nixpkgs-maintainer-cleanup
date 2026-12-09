@@ -1,8 +1,4 @@
-//! Phase 1 Nix maintainer-reference scanner.
-//!
-//! This module is intentionally read-only. It demonstrates that `rnix` can
-//! distinguish explicit maintainer-list syntax from expressions that should be
-//! left for manual review. Source rewriting is a later project phase.
+//! Nix package metadata and maintainer-reference detection.
 
 use rnix::ast::{self, HasEntry};
 use rowan::ast::AstNode;
@@ -45,7 +41,7 @@ fn attr_path(path: ast::Attrpath) -> Option<Vec<String>> {
     path.attrs().map(attr_name).collect()
 }
 
-fn unparen(mut expr: ast::Expr) -> ast::Expr {
+pub(crate) fn unparen(mut expr: ast::Expr) -> ast::Expr {
     loop {
         match &expr {
             ast::Expr::Paren(paren) => match paren.expr() {
@@ -87,6 +83,7 @@ fn scan_list(
     handle: &str,
     scoped: bool,
     findings: &mut Vec<Finding>,
+    classify: &mut impl FnMut(&ast::Expr, FindingKind) -> FindingKind,
 ) {
     for item in list.items() {
         let text = item.syntax().text().to_string();
@@ -98,7 +95,7 @@ fn scan_list(
                     findings.push(Finding {
                         line,
                         expression: text,
-                        kind: FindingKind::Scoped,
+                        kind: classify(&item, FindingKind::Scoped),
                     });
                     continue;
                 }
@@ -114,7 +111,7 @@ fn scan_list(
                 findings.push(Finding {
                     line,
                     expression: text,
-                    kind: FindingKind::Direct,
+                    kind: classify(&item, FindingKind::Direct),
                 });
                 continue;
             }
@@ -170,6 +167,14 @@ fn package_maintainer_bindings(root: ast::Root) -> Vec<ast::AttrpathValue> {
 /// Phase 1 recognizes two explicit forms and reports other matching forms for
 /// manual review. It never changes the input source.
 pub fn scan_source(source: &str, handle: &str) -> Result<Vec<Finding>, String> {
+    scan_with(source, handle, |_, kind| kind)
+}
+
+pub(crate) fn scan_with(
+    source: &str,
+    handle: &str,
+    mut classify: impl FnMut(&ast::Expr, FindingKind) -> FindingKind,
+) -> Result<Vec<Finding>, String> {
     if handle.trim().is_empty() {
         return Err("Maintainer handle must not be empty".to_string());
     }
@@ -190,7 +195,7 @@ pub fn scan_source(source: &str, handle: &str) -> Result<Vec<Finding>, String> {
 
         match unparen(value) {
             ast::Expr::List(list) => {
-                scan_list(source, list, handle, false, &mut findings);
+                scan_list(source, list, handle, false, &mut findings, &mut classify);
             }
             ast::Expr::With(with_expr) => {
                 let namespace_is_maintainers = with_expr
@@ -203,7 +208,7 @@ pub fn scan_source(source: &str, handle: &str) -> Result<Vec<Finding>, String> {
                 if namespace_is_maintainers {
                     match with_expr.body().map(unparen) {
                         Some(ast::Expr::List(list)) => {
-                            scan_list(source, list, handle, true, &mut findings);
+                            scan_list(source, list, handle, true, &mut findings, &mut classify);
                         }
                         _ if value_text.contains(handle) => findings.push(Finding {
                             line: binding_line,

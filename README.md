@@ -15,7 +15,7 @@ The current prototype can:
 - recognize explicit `lib.maintainers.<handle>` references;
 - recognize the common `with lib.maintainers; [ ... ]` form;
 - report computed or ambiguous maintainer expressions for manual review;
-- operate read-only. It does **not** modify files yet.
+- preview single-file removals on stdout. Both the scanner and preview leave the input file untouched.
 
 The purpose of Phase 1 is to prove that syntax-aware detection is practical and to establish the repository, project scope, and safety model before implementing edits.
 
@@ -61,6 +61,18 @@ Run tests with:
 ```bash
 cargo test
 ```
+
+## Previewing a removal
+
+```bash
+cargo run --quiet -- --preview alice tests/fixtures/preview/before.nix
+```
+
+Stdout contains the complete proposed Nix source. Manual-review findings go to stderr with line numbers from the input. On a parse error the CLI exits with status 2. You can compare stdout byte for byte with `tests/fixtures/preview/after.nix`.
+
+The preview accepts a package function with required `lib` and `stdenv` parameters whose body directly calls `stdenv.mkDerivation` with a literal set. The preview sends recognized matches to manual review when a `let` wraps the constructor, an enclosing set is recursive, or the function uses an aliased parameter pattern. A scoped bare name that also names a parameter or a known Nix global goes to review as well.
+
+Each deletion covers exactly one list item. This preserves surrounding spaces, line breaks, and comments, even if removing a whole line's item leaves a blank line. An item containing or next to a comment, or touching a neighboring item without whitespace, stays for review. The tool reparses the edited source before printing it.
 
 ## Known limitations
 

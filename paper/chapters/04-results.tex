@@ -1,0 +1,265 @@
+\chapter{Results}
+\label{ch:results}
+
+\section{Baseline results for \texttt{twey}}
+
+The baseline completed its scan on the parent of PR \pr{594668} without
+a file error. Its two findings were \code{glfw3} at line 112 and
+\code{libbacktrace} at line 100. Both went to review. Apply wrote zero
+files, and a repeat scan returned the same two locations \cite{baseline}.
+Table~\ref{tab:twey} groups the 24 source locations by the package
+construction used in the parent.
+
+\begin{table}[htbp]
+\caption{Outcomes for \code{twey}, grouped by the original package
+forms \cite{baseline,data}. The revised tool reported every expected
+membership in this PR. It retained one for review.}
+\label{tab:twey}
+\small
+\begin{tabularx}{\linewidth}{@{}Y r l l@{}}
+\toprule
+Form & Count & Baseline & Updated \\
+\midrule
+Literal \code{stdenv.mkDerivation} after a \code{let}
+ & 2 & 2 review & 1 edit, 1 review \\
+\addlinespace
+\code{stdenv.mkDerivation} with a function argument
+ & 8 & 8 missed & 8 edits \\
+\code{buildPythonPackage}
+ & 13 & 13 missed & 13 edits \\
+\code{buildGoModule}
+ & 1 & 1 missed & 1 edit \\
+\midrule
+Total & 24 & 0 edits & 23 edits \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+In \code{entt} the list appears at line 25 inside a function passed to
+the standard builder. In \code{git-lfs} the corresponding membership
+appears at line 114 inside a function passed to \code{buildGoModule}.
+Both became automatic removals. The thirteen Python memberships include
+separate source locations for \code{plover\_4} and \code{plover\_5}.
+Each counts once in the comparison \cite{twey,data}.
+
+The original evaluation also included a positive control on the same
+revision. A preview in \code{glabels-qt} removed exactly the 31 bytes of
+\code{lib.maintainers.matthewcroughan}. A second preview produced identical
+bytes \cite{baseline}. This hypothetical removal used a different handle
+and a package outside the human patch. It contributes no membership to
+Table~\ref{tab:twey} or to the five-PR totals.
+
+\section{Paired outcomes for five pull requests}
+\label{sec:paired}
+
+Automatic coverage increased from \(1/67\) (1.5\%) to \(55/67\)
+(82.1\%), a gain of \(54/67\), or 80.6 percentage points. The number of
+labeled memberships appearing anywhere in the report rose from
+\(6/67\) (9.0\%) to \(56/67\) (83.6\%). Neither version produced a
+finding outside the labeled memberships in these runs \cite{coverage}.
+
+\begin{table}[htbp]
+\caption{Outcomes by handle, counted from the package rows \cite{data}.
+Each group of three columns sums to the number of expected memberships
+in that row. Here \enquote{Auto} counts proposed deletions and \enquote{Miss} counts memberships absent from the report.}
+\label{tab:all}
+\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}l r r r r r r r@{}}
+\toprule
+& & \multicolumn{3}{c}{Baseline} & \multicolumn{3}{c}{Updated} \\
+\cmidrule(lr){3-5}\cmidrule(l){6-8}
+Handle & Expected & Auto & Review & Miss & Auto & Review & Miss \\
+\midrule
+\code{twey}         & 24 & 0 & 2 & 22 & 23 & 1 & 0 \\
+\code{sugar700}     &  2 & 0 & 0 &  2 &  1 & 0 & 1 \\
+\code{byteflavour}  &  2 & 0 & 0 &  2 &  2 & 0 & 0 \\
+\code{matteopacini} & 35 & 1 & 3 & 31 & 25 & 0 & 10 \\
+\code{bhankas}      &  4 & 0 & 0 &  4 &  4 & 0 & 0 \\
+\midrule
+\textbf{Total} & 67 & 1 & 5 & 61 & \textbf{55} & 1 & 11 \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+\begin{table}[htbp]
+\caption{Paired transitions for the same 67 memberships. Read each row
+from the baseline outcome to its three possible updated outcomes.
+The counts are a cross-tabulation of the two outcome columns in
+\file{docs/package-coverage.tsv} \cite{data}.}
+\label{tab:paired}
+\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+Baseline outcome & Now automatic & Now review & Now missed & Total \\
+\midrule
+Automatic & 1 & 0 & 0 & 1 \\
+Review    & 4 & 1 & 0 & 5 \\
+Missed    & 50 & 0 & 11 & 61 \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+Fifty of the 54 additional automatic removals came from previously
+unreported memberships. Four came from the old review list, at
+\code{glfw3}, \code{easytag}, \code{needle}, and
+\code{protonmail-desktop}. The one membership the baseline removed,
+\code{sysmenu}, remained automatic. The eleven remaining misses were
+already misses in the baseline.
+
+\section{Sensitivity to case selection}
+\label{sec:sensitivity}
+
+Two PRs contributed 59 of the 67 memberships. The \code{twey} case
+supplied 24, and the \code{matteopacini} case supplied 35.
+Figure~\ref{fig:rates} gives each PR its own denominator. Automatic
+coverage ranged from one half of the two memberships for
+\code{sugar700} to all memberships for \code{byteflavour} and
+\code{bhankas}.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=.083cm,y=.69cm,font=\small]
+\foreach \tick in {0,25,50,75,100}{
+  \draw[black!25,thin] (\tick,.5) -- (\tick,-4.5);
+  \node[above] at (\tick,.5) {\tick\%};
+}
+\foreach \handle/\old/\num/\den/\y in
+  {twey/0/23/24/0,sugar700/0/1/2/-1,byteflavour/0/2/2/-2,
+   matteopacini/1/25/35/-3,bhankas/0/4/4/-4}{
+  \node[anchor=east] at (-3,\y) {\texttt{\handle}};
+  \draw[semithick] ({100*\old/\den},\y) -- ({100*\num/\den},\y);
+  \draw[fill=white] ({100*\old/\den},\y) circle (2.7pt);
+  \fill ({100*\num/\den},\y) circle (2.7pt);
+  \node[anchor=west] at (104,\y) {\num\ of \den};
+}
+\end{tikzpicture}
+\caption{Automatic coverage by pull request \cite{data}. Open circles show
+the baseline and filled circles the updated editor. Counts give updated
+removals out of expected memberships.}
+\label{fig:rates}
+\end{figure}
+
+Excluding the original development case leaves 43 memberships.
+The baseline removed one and the updated tool removed 32 (74.4\%).
+The eleven others produced no finding. Excluding the largest PR instead
+leaves 32 memberships, of which the updated tool removed 30 (93.8\%).
+With both large cases removed, the three smaller changes contain
+only eight memberships. The tool removed seven of them.
+
+The treatment of the deleted \code{glas} package changes the numerator
+and denominator by one. Among memberships in package files that survived
+upstream, the editor removed 54 of 66 (81.8\%). Including \code{glas}
+increases the observed rate by about 0.3 percentage points.
+
+Grouping the rows by member text gives 58 bare names and nine qualified
+selections. The revised tool removed 49 bare names, reported one for
+review, and missed eight. It removed six qualified selections and missed
+three. All three missed qualified selections belong to the same PR.
+
+\section{Unreported memberships and manual review}
+\label{sec:misses}
+
+The sole review concerned \code{libbacktrace}. In its parent source
+the package function takes \code{stdenv}, then an inner \code{let}
+assigns \verb|stdenv = stdenv';| before the builder call. In
+\code{glfw3}, a \code{let} defines a version and a patch source.
+Neither name interferes with the lookup of \code{stdenv},
+\code{lib}, or \code{twey}. The editor removed \code{twey} from the
+latter list and left \code{Scrumplex} in place \cite{twey,coverage}.
+
+\begin{table}[htbp]
+\caption{Location of the eleven unreported memberships. The grouping
+combines the source diagnosis in the comparison report with the package
+identifiers in the case data \cite{coverage,data}.}
+\label{tab:miss}
+\small
+\begin{tabularx}{\linewidth}{@{}p{.28\linewidth}Y r@{}}
+\toprule
+Where recognition stopped & Packages or components & Count \\
+\midrule
+Unlisted builders & VS Code extensions for Augment and Claude Dev & 2 \\
+ & Home Assistant components for Octopus Energy and Volvo Cars & 2 \\
+ & \code{nzbhydra2} (Maven) and \code{pcsx2} (LLVM environment) & 2 \\
+\addlinespace
+Computed or shared\newline metadata & \code{snes9x}, \code{spotify}, \code{gdevelop},
+\code{proxyman}, and \code{upscayl} & 5 \\
+\midrule
+Total & & 11 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Ten of these eleven misses were in the \code{matteopacini} change.
+The other was \code{snes9x}, one of the two packages in the
+\code{sugar700} change. Its builder passes a function returning a
+literal package set. The value of \code{meta}, however, begins with
+a local binding for the user interface. The list containing
+\code{sugar700} appears on lines 155--159 after that binding.
+The scanner never reached the list \cite{sugar}.
+
+In the same PR the \code{iocaine} package uses a Rust builder and a
+function argument. Its metadata is a direct set. There the editor
+removed the sole \code{sugar700} member. Both files contained an
+explicit handle in a scoped list. The paths diverged at the metadata expression.
+
+The Darwin definition of \code{spotify} combines an existing metadata
+set with a new one using the Nix update operator \code{//}. In
+\code{gdevelop}, the parent file defines the set in a \code{let} and
+passes it into different platform-specific package calls \cite{matteo}.
+Neither form supplies the scanner with a literal metadata set directly
+inside a recognized builder.
+
+\section{Verification of the applied changes}
+\label{sec:checks}
+
+On the five historical checkouts the changed paths agreed with the
+proposals. Each modified file matched the bytes obtained by removing
+the designated member from its original line. The index stayed clean,
+and every subsequent dry run proposed zero more removals. Table~\ref{tab:validation}
+summarizes the separate checks recorded on December 9 \cite{coverage}.
+
+\begin{table}[htbp]
+\caption{Validation of the updated tool on the five historical checkouts.
+The two list comparisons use the exported package attribute and the
+maintainer record on the corresponding parent.}
+\label{tab:validation}
+\small
+\begin{tabularx}{\linewidth}{@{}Y r@{}}
+\toprule
+Observed condition & Cases \\
+\midrule
+Changed file matched the expected deletion byte for byte & 55 of 55 \\
+Changed file parsed with Nix 2.24.14 & 55 of 55 \\
+Edited package exposed the original list with the target filtered out & 55 of 55 \\
+Unedited package exposed an unchanged list & 12 of 12 \\
+Repeat dry run proposed zero additional removals & 5 of 5 \\
+Edited file contained a new whitespace-only line flagged by Git & 23 of 55 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+In the 23 whitespace cases, each affected file had one flagged line.
+The list member originally occupied its own line. The indentation and
+line ending survived the deletion, as required by the byte comparison.
+
+\keyline{Replication on December 12, 2026.}
+The coding agent repeated the comparison on fresh checkouts of all
+five parents using Rust 1.85.1, the baseline at \sha{2f989d3}, and the
+updated tool at \sha{8ba677f}. The latter has the same Rust source as
+\sha{a90b426}. All 67 source locations matched deletions in the upstream
+diffs. Both versions reproduced every recorded outcome, including the
+eleven misses. The repeat run also reproduced all six counts in
+Table~\ref{tab:validation}.
+
+The original lists contained the target in 66 of 67 cases for
+\code{x86\_64-linux} and all 67 for \code{aarch64-darwin}. The exception
+was \code{spotify}. Its Linux list lacked \code{matteopacini} before
+editing. Its Darwin list contained the maintainer both before and after
+the run, confirming the missed membership on that platform.
+
+All 27 tests passed with \verb|cargo test --locked|. The preview in
+Figure~\ref{fig:fixture} matched the expected file byte for byte.
+In a separate project clone the \code{alice} dry run scanned seven files,
+proposed seven removals, and flagged one item for review. Apply changed
+five files. The next dry run proposed no removals and still flagged
+\code{makeMaintainers alice}.

@@ -1,0 +1,171 @@
+\chapter{Discussion}
+\label{ch:discussion}
+
+\section{Sources of the coverage gain}
+
+Suppose the editor had accepted every candidate that the baseline
+sent to review. In the \code{twey} change this would recover at most
+two of the 24 cases. The other 22 memberships had never reached the preview's
+decision about scope or neighboring text. The resulting coverage would be only \(2/24\), or
+8.3\%. It would also allow a deletion in \code{libbacktrace} without
+checking the local definition of \code{stdenv}.
+
+The paired data let me repeat this reasoning over all five changes. The
+baseline reported only six memberships. Relaxing the last check while
+retaining the old candidate set could have yielded at most six automatic
+edits. The updated tool made 55. Table~\ref{tab:paired} locates 50 of the
+new edits among the old misses. This is the strongest evidence in the
+study for looking first at how the program recognizes packages.
+
+The Python examples illustrate the leverage of one recognition rule.
+Thirteen packages in the original change used a builder outside the first
+scanner's vocabulary. Their maintainer lists became accessible once the
+scanner could enter the relevant package sets. The editor could then use
+the same checks for a bare name, a competing binding, or a neighboring
+comment that it used for the standard builder. A Python-specific rule for
+deleting a name from a list would have duplicated work.
+
+The comparison changes several rules at once. In particular,
+\code{git-lfs} requires recognizing both the Go builder and a function
+argument. Crediting its removal independently to each change would
+count the same success twice. The data establish which outcome changed
+for each package. To estimate the separate contribution of each rule,
+a further experiment would have to enable them one at a time on the
+same parent revisions and record their interactions.
+
+\section{Interpreting a second dry run}
+\label{sec:workflow}
+
+Consider the \code{sugar700} change in isolation. One package was edited,
+one was missed, and there were no requests for review. After apply, the
+next dry run proposed nothing. A user who treats either an empty review
+list or an empty repeat run as evidence of completion would stop with
+\code{sugar700} still listed in \code{snes9x}. Table~\ref{tab:sugar} shows where the two cases diverge.
+
+\begin{table}[htbp]
+\caption{Two uses of \code{sugar700} in PR \pr{594451}. Both packages
+use recognized builders. Only the first presents its metadata as a
+literal set \cite{sugar,data}.}
+\label{tab:sugar}
+\small
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}llll@{}}
+\toprule
+Package & Builder & Value of \code{meta} & Outcome \\
+\midrule
+\code{iocaine} & Rust & Literal set & Item removed \\
+\code{snes9x} & Standard & \code{let} expression & No finding \\
+\bottomrule
+\end{tabular*}
+\end{table}
+
+A repeat run measures whether another pass through the same rules finds
+further automatic work. This is useful evidence of idempotence for the
+observed inputs. It provides little evidence about a construct the rules
+cannot enter. Running the same analysis again gives it no new information
+about that construct.
+
+I would use a second method to find remaining literal mentions. For
+example, from the root of the checkout after applying this change, a
+reviewer can run the following commands.
+
+\begin{lstlisting}
+git diff -- pkgs
+git grep -n -F -e 'sugar700' -- '*.nix'
+\end{lstlisting}
+
+The first command shows the proposed patch. The second can still find
+the entry in \code{snes9x} and the separate registry definition. The
+reviewer can decide what each means. Text search is useful here precisely
+because it does not share the editor's assumptions about package shape.
+It can still miss a reference assembled from other expressions. When
+the consequences warrant it, evaluating relevant package metadata gives
+a further check.
+
+\section{Whitespace and patch review}
+
+The byte comparison and the list comparison answer different questions.
+A change to a description could leave the maintainer list correct. A
+deletion of the wrong bare name could preserve every byte outside its
+range. The first would fail the byte check, while the second requires a
+check of meaning. Having both checks makes the result stronger than a
+count of files that parse after editing.
+
+The byte rule is easy to review. A maintainer can look at the parent
+line and reconstruct the expected change without running a formatter.
+It also has a visible cost. In 23 of 55 edited files (41.8\%), removing
+a token left a line containing indentation alone. That line can appear as
+a whitespace error in a patch review even though every remaining byte
+came from the input.
+
+\begin{lstlisting}
+maintainers = with lib.maintainers; [
+  Scrumplex
+  twey
+];
+\end{lstlisting}
+
+In this excerpt from \code{glfw3}, the editor removes the four letters of
+\code{twey}. The upstream author put the surviving name on one line with the brackets \cite{twey}. Both edits can leave
+the same evaluated list. The difference is visible to Git and to the next
+person reading the file. Treating all whitespace differences as harmless
+would hide an actual review cost. Treating every whitespace difference
+from the human patch as a wrong membership would answer a different
+research question.
+
+I would keep whitespace cleanup a separate decision until it has its
+own tests. A restricted rule might remove an entire line only when it
+contains exactly one selected item surrounded by horizontal whitespace.
+It would have to handle line endings, comments, and the case of removing
+the last member. The byte-level comparison would also have to change to
+allow the additional interval. That proposal lies outside the measured
+implementation.
+
+In the meantime, reviewing \verb|git diff --check| alongside the patch
+makes the trade-off visible. A person preparing a contribution can
+resolve the flagged lines after confirming which memberships should
+disappear. The program leaves that final presentation choice with the
+reviewer.
+
+\section{Threats to validity}
+\label{sec:limits}
+
+\keyline{Case selection.}
+The five changes are a small, deliberately chosen sample from one period.
+Packages in a single PR often use the same builder style. Thirteen
+Python packages maintained by one person provide substantially less
+variety than thirteen independent choices of package conventions.
+The 67 observations therefore give a descriptive rate for the selected
+changes. Treating them as independent trials would suggest more
+statistical precision than the study supports.
+
+\keyline{Development exposure.}
+The first PR supplied examples that motivated implementation changes.
+Removing it lowers observed coverage from 82.1\% to 74.4\%. The other
+four cases give evidence that the improvement extends beyond
+\code{twey}. They share the same general selection procedure, and one
+of them supplies 35 of the remaining 43 observations. A later sample
+collected after freezing the rules would support a stronger test of
+generalization.
+
+\keyline{Reference labels.}
+A merged patch records what its authors changed. It can omit a membership,
+contain a broader cleanup, or remove a package altogether. The
+\code{glas} sensitivity calculation makes one of these decisions
+explicit. Checking the recorded lines against the diffs guards against
+transcription mistakes. It cannot establish that the original authors
+found every reference. No automatic edit fell outside the labels in
+these runs. Unobserved errors remain possible on other inputs.
+
+\keyline{Semantics and environment.}
+A package can receive a nonstandard value for \code{lib} even when its
+formal arguments look conventional. Evaluation checked the observed
+packages on at least one of two systems, leaving other platform branches
+and caller overrides untested. It did not test build success, runtime
+behavior, or all other package attributes.
+
+\keyline{Practical effort.}
+The experiment counted memberships, source changes, and review findings.
+It did not measure elapsed review time, the time spent resolving whitespace
+warnings, or the effort of searching for omissions. The 55 edits quantify
+work the editor performed. An estimate of time saved would require watching
+people complete comparable cleanups with and without the tool.

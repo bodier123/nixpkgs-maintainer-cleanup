@@ -1,0 +1,176 @@
+\documentclass[11pt,letterpaper]{report}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[letterpaper,hmargin=1.28in,vmargin=1.15in,nohead,footskip=34pt]{geometry}
+\usepackage{lmodern,amsmath,mathpazo,microtype}
+\usepackage{graphicx,booktabs,array,tabularx,listings,upquote}
+\usepackage{titlesec,caption,csquotes,tikz,needspace}
+\usetikzlibrary{arrows.meta}
+\usepackage[backend=biber,style=numeric-comp,sorting=none,giveninits=true,
+            maxbibnames=6,doi=true,isbn=false]{biblatex}
+\addbibresource{references.bib}
+\usepackage[nobiblatex]{xurl}
+\usepackage[hidelinks,bookmarksnumbered]{hyperref}
+\hypersetup{pdftitle={Syntax-Aware Maintainer Removal in Nixpkgs},
+  pdfauthor={Bodie Rubacher},pdfsubject={ITC 492 Senior Design, Fall 2026}}
+\urlstyle{same}
+
+\pagestyle{plain}
+\raggedbottom
+\setlength{\parindent}{1.6em}
+\setlength{\parskip}{1.5pt plus 0.5pt}
+\setlength{\emergencystretch}{1.5em}
+\setcounter{tocdepth}{1}
+\clubpenalty=10000
+\widowpenalty=10000
+\displaywidowpenalty=10000
+
+\titleformat{\chapter}[display]{\centering\normalfont}
+  {\large\scshape Chapter \thechapter}{7pt}{\LARGE\bfseries}
+\titlespacing*{\chapter}{0pt}{6pt}{22pt}
+\titleformat{\section}{\normalfont\large\bfseries}{\thesection}{.7em}{}
+\AddToHook{cmd/section/before}{\needspace{4.6\baselineskip}}
+\titlespacing*{\section}{0pt}{16pt plus 2pt minus 2pt}{6pt}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\uphead}[2]{\href{https://github.com/NixOS/nixpkgs/commit/#1}{\texttt{#2}}}
+\newcommand{\file}[1]{{\urlstyle{tt}\nolinkurl{#1}}}
+\newcommand{\sha}[1]{\href{https://github.com/bodier123/nixpkgs-maintainer-cleanup/commit/#1}{\texttt{#1}}}
+\newcommand{\pr}[1]{\href{https://github.com/NixOS/nixpkgs/pull/#1}{\##1}}
+\newcommand{\keyline}[1]{\par\smallskip\noindent\emph{#1}\enspace}
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+\renewcommand{\arraystretch}{1.09}
+\captionsetup{font={small,stretch=1.05},labelfont=bf,labelsep=period,
+             singlelinecheck=false,skip=7pt}
+\captionsetup[table]{position=above}
+\lstset{basicstyle=\linespread{1.02}\small\ttfamily,columns=fullflexible,
+  upquote=true,keepspaces=true,showstringspaces=false,breaklines=true,breakatwhitespace=true,
+  aboveskip=9pt,belowskip=9pt,xleftmargin=1.6em,literate={é}{{\'e}}1}
+\renewcommand*{\bibfont}{\small\raggedright}
+\DeclareFieldFormat{url}{\newline{\footnotesize\def\UrlBigBreaks{\do\/}\def\UrlBreaks{\do\/}\url{#1}}}
+\setlength{\bibitemsep}{7pt}
+
+\begin{document}
+\lefthyphenmin=3
+\righthyphenmin=3
+\hypersetup{pageanchor=false}
+\begin{titlepage}
+\begin{center}
+\vspace*{.15in}
+{\fontsize{24}{29}\selectfont\bfseries
+  Syntax-Aware Maintainer\\Removal in Nixpkgs\par}
+\medskip
+\textit{A study of 67 package memberships across five upstream changes}
+
+\vspace{25pt}
+{\large Bodie Rubacher\par}
+\medskip
+California State University, Dominguez Hills\\
+ITC 492 Senior Design, Fall 2026\\
+Dr.\ Brad Hollister
+
+\medskip
+December 13, 2026
+\end{center}
+
+\vspace{20pt}
+\begin{center}
+\textbf{Abstract}
+\end{center}
+\begin{quotation}
+\linespread{1.13}\selectfont
+\noindent
+Removing a maintainer from Nixpkgs can require editing dozens of packages. A handle can also name a local variable or occur in an unrelated
+field. How much of this work can a source editor perform without evaluating
+the package expressions it changes? I developed a Rust command-line tool that
+recognizes package metadata, checks the bindings around a candidate, and
+deletes only the selected list item. The first version with checkout editing
+scanned 45,632 Nix files for one upstream change and removed none of its 24
+package memberships. That result motivated support for additional package
+builders, functions returning package definitions, and local bindings that
+leave relevant names intact. Across five historical pull requests, automatic
+coverage rose from 1 of 67 memberships (1.5\%) to 55 of 67 (82.1\%).
+Excluding the pull request that guided development, the updated tool
+removed 32 of 43 memberships (74.4\%). Separate Nix evaluations
+confirmed the intended list changes for all 55 edits on the systems checked.
+One membership remained for review and eleven produced no finding. These
+results support using the tool to prepare a patch for inspection. A complete
+cleanup still requires an independent search for omissions.\par
+
+\medskip
+\noindent{\small\textit{Keywords.} Nixpkgs, source rewriting, static analysis, software maintenance.\par}
+\end{quotation}
+\vfill
+\begin{center}
+\small\href{https://github.com/bodier123/nixpkgs-maintainer-cleanup}
+  {github.com/bodier123/nixpkgs-maintainer-cleanup}
+\end{center}
+\end{titlepage}
+
+\pagenumbering{roman}
+\hypersetup{pageanchor=true}
+{\setlength{\parskip}{0pt}\tableofcontents}
+\clearpage
+\pagenumbering{arabic}
+\linespread{1.35}\selectfont
+\input{chapters/01-introduction}
+\input{chapters/02-background}
+\input{chapters/03-method}
+\input{chapters/04-results}
+\input{chapters/05-discussion}
+\input{chapters/06-conclusion}
+
+\clearpage
+\linespread{1.06}\selectfont
+\printbibliography[heading=bibintoc,title={References}]
+
+\clearpage
+\linespread{1.25}\selectfont
+\chapter*{Glossary}
+\addcontentsline{toc}{chapter}{Glossary}
+\setlength{\parskip}{7pt}
+
+\keyline{Attribute set.}
+A Nix value that associates names with values. In a package's \code{meta}
+set, the attribute \code{maintainers} usually holds a list of records.
+
+\keyline{Builder.}
+A function such as \code{stdenv.mkDerivation} that takes a package
+description and produces a derivation, the instructions Nix uses to
+build the package.
+
+\keyline{Git index.}
+Git's record of the paths and file versions staged for the next commit.
+The editor uses the index to find tracked files and reads their contents
+from the working tree.
+
+\keyline{Handle.}
+The name of an entry in the Nixpkgs maintainer registry. For example,
+\code{twey} selects the record \code{lib.maintainers.twey}.
+
+\keyline{Idempotence.}
+Applying the same edit a second time leaves the result unchanged. A
+missed membership can survive both passes, as in Section~\ref{sec:workflow}.
+
+\keyline{Lexical scope and shadowing.}
+The surrounding code determines which binding a name refers to. A local
+binding can hide an outer one. In Figure~\ref{fig:binding}, a local
+\code{alice} takes precedence over the name supplied by \code{with}.
+
+\keyline{Maintainer membership.}
+One maintainer's entry in one package's list. Removing the same person
+from three packages counts as three removals.
+
+\keyline{Manual review.}
+The editor reports a possible reference and leaves the source unchanged
+at that location for a person to inspect.
+
+\keyline{Miss.}
+An expected membership for which the editor reports nothing. The
+comparison with the upstream patch reveals these omissions.
+
+\keyline{Syntax tree.}
+The parser's representation of the expressions in a file. Each node
+has a source range, which lets the editor delete a list item while
+preserving the surrounding text.
+\end{document}

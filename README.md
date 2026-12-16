@@ -19,7 +19,7 @@ Across five upstream pull requests, the first checkout editor proposed **1 of 67
 | Find what changed and how it was checked | [docs/ISSUES.md](docs/ISSUES.md) maps issues to commits and PRs. [AGENT-LOG.md](AGENT-LOG.md) records agent work and human checks. |
 | Reproduce the measurements | [Original experiment](docs/EVALUATION.md), [five-PR replay](docs/PACKAGE-COVERAGE.md) and [per-package data](docs/package-coverage.tsv) |
 | Follow the five phases | [docs/MILESTONES.md](docs/MILESTONES.md), [initial scope](notes/2026-10-05-initial-scope.md) and [project wiki](https://github.com/bodier123/nixpkgs-maintainer-cleanup/wiki) |
-| Find the LaTeX report | The write-up in [paper/](paper/) is in progress under [#16](https://github.com/bodier123/nixpkgs-maintainer-cleanup/issues/16). |
+| Find the LaTeX report | [Submitted PDF](paper/paper.pdf) and [LaTeX source and build instructions](paper/). |
 
 ## Why not use search/replace?
 

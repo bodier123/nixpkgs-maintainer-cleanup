@@ -1,0 +1,41 @@
+\chapter{Conclusion}
+\label{ch:conclusion}
+
+A syntax-aware editor removed 55 of the 67 package memberships identified
+in five upstream Nixpkgs changes. For those edits, the source matched
+the designated deletions byte for byte, and the evaluated maintainer
+lists matched the original lists with the target filtered out. The
+earlier checkout editor removed one membership on the same inputs.
+The improvement also appeared outside the case that motivated the
+redesign, where the count rose from one to 32 out of 43.
+
+The most useful result for the design was learning where the original
+scanner lost the work. It could read the entire checkout and still miss
+nearly every relevant list. Fifty of the 54 additional removals came from
+memberships the baseline never reported. Recognizing common package
+builders and functions returning literal sets gave the editor more
+opportunities to use its existing list checks. Inspecting local bindings
+then allowed it to distinguish the two superficially similar cases of
+\code{glfw3} and \code{libbacktrace}.
+
+The main limitation is also visible in the numbers. Twelve expected
+memberships remained after the updated tool ran. Only one appeared in
+its review output. An operator who followed every message could still
+leave eleven memberships untouched. For that reason, the most useful
+place for this utility is at the start of a human-reviewed patch. The
+reviewer can inspect the exact changes, search independently for
+remaining names, and decide how to handle the registry and packages
+left without a maintainer.
+
+\section{Future work}
+
+I would first test whether the tool can make missed work more visible
+without increasing its authority to edit. A small experiment could
+report literal mentions under unrecognized metadata shapes in a separate
+diagnostic mode. The \code{snes9x} case gives a concrete example of the
+kind of omission this might recover. Before changing the rules, I would
+select a later set of PRs and record the memberships independently.
+The comparison should count both newly reported memberships and irrelevant
+locations a person must inspect. That would measure whether the extra
+information makes a cleanup easier to finish while keeping the same
+standard for automatic deletion.

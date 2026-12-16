@@ -1,5 +1,7 @@
 # Phase 1 Checkpoint — short presentation notes
 
+These notes describe the [October 5 checkpoint](https://github.com/bodier123/nixpkgs-maintainer-cleanup/tree/phase1-checkpoint). For the current scanner, preview, dry run and apply commands, use the [checkout demo](docs/DEMO.md).
+
 ## 1. Problem
 
 Nixpkgs has maintainer metadata throughout a very large source tree. Removing an inactive maintainer can require repetitive edits. Plain search/replace is risky because Nix is code, so the same name can appear in unrelated expressions, comments, variables, or strings.

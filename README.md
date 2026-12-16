@@ -1,56 +1,56 @@
 # Nixpkgs Maintainer Cleanup
 
-Senior Design project: a conservative source-analysis and rewriting tool for routine Nixpkgs maintainer cleanup.
+This Rust CLI finds a maintainer in Nixpkgs package metadata, previews individual deletions and can apply them to a clean Git checkout. It leaves the maintainer registry and decisions about replacement maintainers to the contributor.
 
 ## Research question
 
-Can a syntax-aware tool automate routine Nixpkgs maintainer cleanup while refusing cases where an automatic edit would be ambiguous or unsafe?
+How many removals from real Nixpkgs patches can a syntax-aware editor handle while preserving the surrounding source and the other maintainers?
 
 ## Current status
 
-The current prototype can:
+Across five upstream pull requests, the first checkout editor proposed **1 of 67** expected removals. The updated editor removed **55 of 67 (82.1%)**, flagged one for review and missed eleven. A second dry run can report zero proposals while a package still lists the maintainer.
 
-- parse a Nix source file with `rnix`;
-- find package maintainer lists in literal sets and `finalAttrs: { ... }` callbacks passed to recognized Nixpkgs builders;
-- recognize explicit `lib.maintainers.<handle>` references;
-- recognize the common `with lib.maintainers; [ ... ]` form;
-- report computed or ambiguous maintainer expressions for manual review;
-- preview single-file removals on stdout;
-- report proposed removals and manual-review findings across a Git checkout with a read-only dry run;
-- apply the previewed removals to a clean checkout with an explicit `--apply`.
+## Project guide
 
-On five historical upstream removals, the CLI proposed 55 of 67 package memberships for removal. One went to manual review and 11 were missed. See the [coverage comparison](docs/PACKAGE-COVERAGE.md) for per-PR results and limits.
+| Task | Start here |
+|---|---|
+| Try the four CLI modes on a disposable clone | [docs/DEMO.md](docs/DEMO.md) |
+| Trace a name from the parser to a file edit | [docs/DESIGN.md](docs/DESIGN.md) links functions to tests and examples |
+| Find what changed and how it was checked | [docs/ISSUES.md](docs/ISSUES.md) maps issues to commits and PRs. [AGENT-LOG.md](AGENT-LOG.md) records agent work and human checks. |
+| Reproduce the measurements | [Original experiment](docs/EVALUATION.md), [five-PR replay](docs/PACKAGE-COVERAGE.md) and [per-package data](docs/package-coverage.tsv) |
+| Follow the five phases | [docs/MILESTONES.md](docs/MILESTONES.md), [initial scope](notes/2026-10-05-initial-scope.md) and [project wiki](https://github.com/bodier123/nixpkgs-maintainer-cleanup/wiki) |
+| Find the LaTeX report | The write-up in [paper/](paper/) is in progress under [#16](https://github.com/bodier123/nixpkgs-maintainer-cleanup/issues/16). |
 
 ## Why not use search/replace?
 
 A maintainer name can appear in comments, strings, local variables, generated expressions, or unrelated attributes. Plain text replacement cannot reliably tell those apart from an actual maintainer list entry.
 
-Example that should be easy to recognize:
+In a supported package, the editor can select Alice's entry from a literal list.
 
 ```nix
-maintainers = [
+meta.maintainers = [
   lib.maintainers.alice
   lib.maintainers.bob
 ];
 ```
 
-But this should not be changed automatically without more analysis:
+In a computed expression the function determines who belongs to the list.
 
 ```nix
-maintainers = makeMaintainers alice;
+meta.maintainers = makeMaintainers alice;
 ```
 
-The design goal is therefore **safe automation, not maximum automation**.
+The editor leaves the function call intact and reports the match for review.
 
 ## Running the scanner
 
-Prerequisites: Rust/Cargo 1.77 or newer (required by the `rowan` dependency) and Git.
+Use Git and Rust/Cargo 1.77 or newer. Run the commands from the project root.
 
 ```bash
-cargo run -- alice sandbox/rnix-parse/example.nix
+cargo run --locked -- alice sandbox/rnix-parse/example.nix
 ```
 
-Expected output:
+The scanner reports one direct reference.
 
 ```text
 line 7: direct reference: lib.maintainers.alice
@@ -58,16 +58,16 @@ line 7: direct reference: lib.maintainers.alice
 
 The other two examples are under `passthru` and are ignored. To see a scoped or manual-review finding in package metadata, run the same command with `tests/fixtures/scoped.nix` or `tests/fixtures/computed.nix`.
 
-Run tests with:
+Run the regression tests with the locked dependency versions.
 
 ```bash
-cargo test
+cargo test --locked
 ```
 
 ## Previewing a removal
 
 ```bash
-cargo run --quiet -- --preview alice tests/fixtures/preview/before.nix
+cargo run --locked --quiet -- --preview alice tests/fixtures/preview/before.nix
 ```
 
 Stdout contains the complete proposed Nix source. Manual-review findings go to stderr with line numbers from the input. On a parse error the CLI exits with status 2. You can compare stdout byte for byte with `tests/fixtures/preview/after.nix`.
@@ -110,26 +110,6 @@ The [original evaluation and demo](docs/EVALUATION.md) pins the historical CLI. 
 
 - Manual-review matching is a plain substring check, so searching for `alice` also flags `lib.maintainers.malice`. These cases are only reported, never acted on.
 - Package recognition is syntactic. Unlisted builders, shared or computed metadata, and computed package arguments can produce no finding. A zero-removal run can still leave real memberships behind. Before finishing a cleanup, search the checkout for remaining literal mentions, for example with `git grep -n -F -e 'alice' -- '*.nix'`, and inspect them in context.
-
-## Semester roadmap
-
-1. **Phase 1 — Scope and parser prototype**: define the problem, establish the repository, parse Nix, identify explicit maintainer references.
-2. **Phase 2 — Safe rewrite engine**: restrict recognized contexts and generate lossless source edits.
-3. **Phase 3 — Repository integration**: scan a Nixpkgs checkout, use Git-aware file inventory, add dry-run/apply behavior.
-4. **Phase 4 — Validation**: fixtures, negative cases, idempotence, parse checks, and semantic checks where possible.
-5. **Phase 5 — Evaluation and write-up**: test against representative Nixpkgs cases, measure automatic vs manual-review coverage, document limitations.
-
-See [docs/MILESTONES.md](docs/MILESTONES.md) and [docs/ISSUES.md](docs/ISSUES.md).
-
-## Project layout
-
-- `src/` — Rust scanner, preview, and Git checkout operations.
-- `tests/` — small scanner tests and fixture examples.
-- `sandbox/` — isolated experiments that are not production project code.
-- `notes/` — dated project notes.
-- `docs/` — design, milestones, and issue drafts.
-- `paper/` — placeholder for the final write-up.
-- `AGENT-LOG.md` — coding-agent work and what still needs human verification.
 
 ## Prototype provenance
 

@@ -1,3 +1,3 @@
 # Paper
 
-The final LaTeX report will be introduced in a later milestone after the project question and implementation method stabilize. Phase 1 keeps only this placeholder so the repository layout already reflects the course deliverables.
+The Senior Design paper is in progress under [issue #16](https://github.com/bodier123/nixpkgs-maintainer-cleanup/issues/16). The LaTeX source, bibliography and build instructions will be added here when the report is ready. The [results and replay instructions](../docs/PACKAGE-COVERAGE.md) are available now.

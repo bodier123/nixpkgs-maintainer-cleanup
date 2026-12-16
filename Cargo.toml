@@ -3,7 +3,7 @@ name = "nixpkgs-maintainer-cleanup"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-description = "Phase 1 syntax-aware Nixpkgs maintainer reference scanner"
+description = "Find, preview and remove Nixpkgs package maintainer entries using Nix syntax"
 publish = false
 
 [dependencies]

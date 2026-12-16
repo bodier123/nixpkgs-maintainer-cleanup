@@ -1,11 +1,11 @@
-# rnix parsing experiment
+# Parsing three uses of the same name
 
-Question: can `rnix` distinguish a maintainer reference from arbitrary text strongly enough to justify an AST-based approach?
+Can `rnix` tell a maintainer reference from a name in an unrelated expression? The [example](example.nix) exposed two different problems. A parser can identify the expression, but the editor still has to check which field owns it.
 
-This sandbox contains one small Nix file with three forms:
+| Location | Expression | At `phase1-checkpoint` | Current scanner |
+|---|---|---|---|
+| line 7 in `meta.maintainers` | `lib.maintainers.alice` | Direct | Direct |
+| line 12 in `passthru.exampleMeta` | `with lib.maintainers; [ alice bob ]` | Scoped | Ignored |
+| line 16 in `passthru.computedMeta` | `makeMaintainers alice` | Manual review | Ignored |
 
-1. an explicit `lib.maintainers.alice` reference;
-2. a `with lib.maintainers; [ alice ]` reference;
-3. a computed expression containing `alice` that should be reported for manual review.
-
-The main Phase 1 scanner uses the same examples, but this folder is kept as the isolated experiment that motivated the project structure. Nothing under `sandbox/` is imported by the program.
+Run `cargo run --locked --quiet -- alice sandbox/rnix-parse/example.nix` from the project root to see the current result. The [historical notes](../../PHASE1-PRESENTATION-NOTES.md) describe the tagged version. The [scanner tests](../../tests/scan.rs) put the scoped and computed forms inside package metadata, where they still produce findings.

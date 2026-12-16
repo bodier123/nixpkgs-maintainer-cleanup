@@ -3,3 +3,15 @@
 .DS_Store
 .idea/
 .vscode/
+
+# LaTeX report (make paper)
+/paper/*.aux
+/paper/*.bbl
+/paper/*.bcf
+/paper/*.blg
+/paper/*.fdb_latexmk
+/paper/*.fls
+/paper/*.out
+/paper/*.run.xml
+/paper/*.synctex.gz
+/paper/*.toc

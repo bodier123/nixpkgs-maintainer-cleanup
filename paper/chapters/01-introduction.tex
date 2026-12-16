@@ -1,0 +1,78 @@
+\chapter{Introduction}
+\label{ch:intro}
+
+A maintainer leaves a project. In one package, their name occupies a line
+between two other names. In another, it is the only item in a list. A third
+package inherits its list from a definition shared between operating systems.
+A reviewer needs to know which lists should change, who will remain on each
+one, and whether the patch has changed anything else. The work looks
+repetitive until the same edit takes on a different meaning in the next file.
+
+Nixpkgs contributors have described this task in practical terms. In a public
+issue about recurring maintenance work, they ask for a way to give a script
+a maintainer attribute name, have it remove straightforward entries across
+the tree, and leave difficult cases to a person \cite{upstream-need}.
+Nixpkgs pull request (PR) \pr{594668} supplies an example. Its author
+explained that the account \code{twey} could no longer be requested for
+review \cite{twey}. The change touched 24 package definitions, the central
+maintainer registry, and a NixOS test \cite{baseline}. A search found the
+name in all 26 paths. What should a program delete in each one?
+
+\section{Initial results on Nixpkgs}
+
+I started with a narrow definition of a package. The editor looked for a
+literal set of attributes passed to one common package builder. On the
+revision immediately before the \code{twey} change, it read and parsed
+45,632 tracked Nix files. It proposed zero edits, identified two package
+memberships for review, and gave no indication of the other 22. Its test
+suite at the time had 21 passing tests \cite{baseline,project}.
+
+This failure exposed a gap in how I had been measuring progress. A test
+can show that a program leaves an unrelated field alone. A successful
+scan can show that it parsed every candidate file. Neither tells a
+maintainer what fraction of the job the program has done. To measure that
+fraction I needed a list of expected changes assembled independently of
+the program's output. The human patch provided that list.
+
+\section{Research question and scope}
+\label{sec:question}
+
+\noindent\textit{How many package maintainer memberships in historical
+Nixpkgs removal patches can a syntax-aware editor remove automatically
+while preserving unrelated source text and the other members of each
+evaluated list?}
+
+I use \emph{membership} to mean one occurrence of the departing maintainer
+in a package's maintainer list. The unit matters. A single name can occur
+in a description, the registry, and a list in the same checkout. Only the
+list occurrence contributes to this measure. The tool takes a handle chosen
+by the operator. Deciding whether someone should leave, appointing a
+replacement, removing an account from the registry, and deciding the fate
+of an unmaintained package remain separate decisions.
+
+This project makes three contributions.
+\begin{enumerate}
+\setlength{\itemsep}{3pt}
+\item A Rust command-line utility locates package metadata, separates
+potential matches from deletions, and can preview or apply a patch to a
+Git checkout. It uses the Nix source alone when deciding which items to edit.
+\item A paired comparison records what two versions of the utility did
+on the same 67 memberships. It distinguishes an explicit request for
+review from a membership the tool never reported.
+\item A check of the edited source and a separate evaluation of the
+exported package lists test different failure modes. Together they make
+it possible to ask both which bytes changed and which maintainer values
+disappeared.
+\end{enumerate}
+
+Across five PRs the revised rules removed 55 memberships. Of the twelve
+that remained, only one appeared in the review output \cite{coverage}.
+That distinction determines how I would use the program. I would start
+a cleanup with its proposed patch and end with a separate search for what
+it missed.
+
+Chapter~\ref{ch:background} explains why name binding matters in Nix.
+Chapter~\ref{ch:method} defines the edit rules and comparison protocol.
+Chapter~\ref{ch:results} reports the observations, and
+Chapters~\ref{ch:discussion} and \ref{ch:conclusion} examine how far those
+observations support using the tool elsewhere.

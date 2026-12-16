@@ -1,0 +1,421 @@
+\chapter{Method}
+\label{ch:method}
+
+\section{Overview of the editor}
+
+For the demo, I passed the handle \code{alice} and a Nix file to the
+program. A plain scan showed where the name turned up in supported maintainer
+expressions, while \verb|--preview| let me check the proposed file with the
+original still untouched on disk. Since the CLI sends the proposed text to
+standard output and review messages to standard error, I could save the
+preview without mixing those messages into the Nix source.
+Figure~\ref{fig:stages} shows how the editor decides what to change.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\small,>=Stealth,
+    stagebox/.style={draw,inner xsep=8pt,inner ysep=5pt,minimum width=6.4cm},
+    branch/.style={midway,above,font=\footnotesize\itshape}]
+\node[stagebox] (scan) at (0,0) {Locate a maintainer expression};
+\node[stagebox] (guard) at (0,-1.4) {Check scope and item boundaries};
+\node[stagebox] (edit) at (0,-2.8) {Delete the item and reparse};
+\node[stagebox] (plan) at (0,-4.2) {Return the proposed source};
+\draw[->] (scan) -- (guard);
+\draw[->] (guard) -- (edit);
+\draw[->] (edit) -- (plan);
+\draw[->] (scan.east) -- ++(2.65,0) node[branch]{unrecognized}
+  node[right]{No finding};
+\draw[->] (guard.east) -- ++(2.65,0) node[branch]{ambiguous}
+  node[right]{Manual review};
+\draw[->] (edit.east) -- ++(2.65,0) node[branch]{parse error}
+  node[right]{Abort checkout writes};
+\end{tikzpicture}
+\caption{Decision path for a potential membership. A review leaves the
+item in place. A parse error in either the original or the edited file
+prevents writes across the checkout.}
+\label{fig:stages}
+\end{figure}
+
+The editor parses files with \code{rnix} 0.14.0 and uses \code{rowan} 0.16.1
+to handle the syntax tree and byte ranges \cite{rnix,rowan,project}.
+That lets the editor distinguish an identifier from text in a description
+without evaluating the package.
+
+Across a full checkout, \verb|--dry-run| gathers proposals from tracked Nix
+files. Only \verb|--apply| writes changes to the checkout, and it
+recalculates the plan against the current files in case something changed
+after the dry run. The separate evaluation in Section~\ref{sec:measures}
+used Nix to check what the edited lists actually meant.
+
+\section{Identifying maintainer lists}
+\label{sec:find}
+
+The preview fixture puts \code{alice} in a description, a package maintainer
+list, and an unrelated \code{passthru} field. A plain text replacement would
+affect all three, so the scanner has to identify the surrounding expression
+before looking for the name.
+
+The scanner in \file{src/scan.rs} rejects an empty or whitespace-only
+handle and stops on parser errors. For valid input it compares the entire
+builder path with the names in Table~\ref{tab:builders}. Checking only the
+last part of a name like \code{stdenv.mkDerivation} would also admit an
+unrelated function called \code{mkDerivation}.
+
+\begin{table}[htbp]
+\caption{Recognized package builders in revision \sha{a90b426}. In the
+Python rows, each listed prefix may be combined with either Python
+builder name. A path match starts the inspection of the argument.}
+\label{tab:builders}
+\small
+\begin{tabularx}{\linewidth}{@{}p{.25\linewidth}Y@{}}
+\toprule
+Family & Complete names or permitted combinations \\
+\midrule
+Standard & \code{stdenv.mkDerivation}, \code{stdenvNoCC.mkDerivation} \\
+Rust and Go & \code{rustPlatform.buildRustPackage}, \code{buildGoModule} \\
+Python names & \code{buildPythonPackage}, \code{buildPythonApplication} \\
+Python prefixes & No prefix, \code{pythonPackages.}, \code{python3Packages.},
+  \code{python.pkgs.}, or \code{python3.pkgs.} \\
+Other builders & \code{buildNpmPackage}, \code{buildDunePackage},
+  \code{buildDotnetModule} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+For a builder such as \code{stdenv.mkDerivation} or \code{buildGoModule},
+the scanner looks inside either a literal package set or a function that
+returns one. From there, it handles \code{meta.maintainers} written as a
+dotted path as well as \code{maintainers} directly inside a literal
+\code{meta} set. A similarly named field under \code{passthru} stays
+untouched.
+
+In a recognized list, \code{lib.maintainers.alice} is a direct candidate,
+and a bare \code{alice} counts too if the list is scoped by \code{with
+lib.maintainers}. The scanner flags a computed expression like
+\code{makeMaintainers alice} for a person to check. A substring match
+such as \code{alice} in \code{lib.maintainers.malice} can also trigger a
+review. With an unsupported builder, the scanner can miss the expression
+altogether.
+
+\clearpage
+\section{Lexical scope and shadowing}
+\label{sec:guard}
+
+Say a package defines a local variable called \code{alice} and assigns it
+Carol's maintainer record. Inside a list using \code{with lib.maintainers},
+that local binding wins. Deleting the word \code{alice} could drop Carol
+from the package, and the edited file would still parse.
+
+For a bare name, the preview in \file{src/preview.rs} checks whether the
+handle, \code{lib}, or the root of the builder path has been rebound. With
+a fully qualified reference, it still has to trust \code{lib} and the
+builder. For example, the meaning of \code{lib.maintainers.alice} depends
+on which library \code{lib} refers to. A local variable named \code{alice}
+has no effect on that selection.
+
+The editor looks through function parameters, intervening \code{let}
+bindings, and recursive sets. The package function must declare \code{lib}
+and the builder root as required arguments. A default for either one sends
+the entry to review. The same goes for a bare handle like \code{map} that
+could refer to a built-in function.
+
+\begin{lstlisting}
+meta = rec {
+  maintainers = with lib.maintainers; [ alice ];
+};
+meta.alice = 1;
+\end{lstlisting}
+
+\keyline{A binding outside the apparent scope.} In this regression test from
+\file{tests/package_forms.rs}, even a separate \code{meta.alice} definition
+can introduce a name into a recursive metadata set from outside its braces.
+Nix merges the definitions, so the bare \code{alice} can refer to the number
+1. The preview leaves this combination for review.
+
+The real examples helped me figure out how conservative to be. The
+\code{let} block in \code{glfw3} only defined unrelated names, so the editor
+could remove the entry. In \code{libbacktrace}, the package rebound
+\code{stdenv}, and the tool left that entry for review \cite{coverage}. I
+preferred leaving a small manual edit to risking the removal of the wrong
+person.
+
+\clearpage
+\section{Deletion by source range}
+\label{sec:ranges}
+
+In my preview (Figure~\ref{fig:fixture}), the line came out as
+\mbox{\code{bob\ \ \ \ carol}}. The original list had five items separated by four spaces, so
+cutting out the three middle ones left all four spaces right where they
+were. That gave me a simple test. Every byte outside the selected items has
+to survive.
+
+\begin{figure}[htbp]
+\begin{lstlisting}
+{ lib, stdenv }:
+stdenv.mkDerivation {
+  description = "café, alice";
+  meta.maintainers = with lib.maintainers; [
+    # bob is the primary contact
+    bob lib.maintainers.alice (alice) alice carol
+  ];
+  passthru.maintainers = [ lib.maintainers.alice ];
+}
+\end{lstlisting}
+\noindent\textit{Line 6 after removal}
+\begin{lstlisting}
+    bob    carol
+\end{lstlisting}
+\caption{The input fixture \file{tests/fixtures/preview/before.nix}
+and the only line that changes in \file{after.nix}. The four spaces
+between the surviving names were already present as separators. The
+comment refers to Bob and the two occurrences outside metadata survive.}
+\label{fig:fixture}
+\end{figure}
+
+For \code{(alice)}, the selected range includes the parentheses. The parser
+returns byte offsets, which matters because the \code{é} in \code{café}
+takes two UTF-8 bytes earlier in the file. Applying deletions from right to
+left keeps all the earlier offsets valid.
+
+Sometimes, though, removing those exact bytes is a mistake. Deleting
+\code{(alice)} from \code{bob(alice)carol} would join the surrounding names
+into \code{bobcarol}, and a nearby comment could end up attached to someone
+else. The editor leaves those cases for review and reparses the proposed
+text after any edits. That catches syntax errors, but it cannot tell whether
+a surviving name refers to the intended person.
+
+\clearpage
+\section{Working-tree safeguards}
+\label{sec:checkout}
+
+I wanted a broken file at the end of a checkout to leave the first file
+untouched. Git supplies the list of tracked paths through
+\verb|git ls-files --stage -z| \cite{git-inventory}, and the program reads
+their contents from the working tree. The scanner in \file{src/checkout.rs}
+handles regular \code{.nix} files at stage zero, skips tracked symbolic links
+and submodules, and treats an unresolved merge on a candidate path as an
+error. It also compares each path with its canonical location. This catches
+a directory that someone replaced with a symbolic link after checkout.
+
+A dry run can inspect local changes, while \verb|--apply| requires a clean
+checkout, including the index \cite{git-status}. The writer in
+\file{src/checkout/apply.rs} checks for untracked files that Git reports
+and for changes to submodules. It also refuses to write if an index entry
+has the \code{assume-unchanged} or \code{skip-worktree} flag, since Git
+could otherwise hide local changes.
+
+The program builds the entire edit plan in memory before writing. In the
+regression test in \file{tests/checkout.rs}, \file{a.nix} has an editable
+list and \file{z.nix} is just a lone opening brace. That parse error makes
+\verb|--apply| exit with status 2 before \file{a.nix} is ever written. A
+manual-review finding leaves that expression in place while the safe edits
+go through. A completed scan with only review findings exits with status 0.
+
+Before replacing a file, the writer verifies that its bytes still match what
+it originally inspected. It installs each replacement by renaming it over
+the original on the same filesystem \cite{rust-rename}. The writer prepares
+backups and tries to restore earlier files in reverse order if a later
+replacement fails. A crash or another process could interrupt that sequence,
+so I would still check the Git diff before committing.
+
+\clearpage
+\section{Development history and regression tests}
+\label{sec:history}
+
+The October prototype could spot a maintainer name written in several
+different ways, but two of its sandbox hits were under \code{passthru}. A
+later regression test packed seven plausible matches into a single file
+where only one actually belonged to the package's maintainer list, and the
+old scanner flagged all seven \cite{project}.
+
+I tightened the rule for which lists get inspected in the first place. Once
+that was fixed, \code{only\_reports\_package\_metadata} picked up just the
+scoped entry on line 12 of \file{tests/fixtures/metadata-context.nix}. A
+test containing only a valid list would have passed either way, hiding how
+broad the scanner was. Table~\ref{tab:history} traces the tests as the tool
+grew.
+
+\begin{table}[htbp]
+\caption{Implementation checkpoints and passing test counts from the
+project history. The first column links to the change that introduced
+the behavior. The baseline used for measurement is the merge of the
+checkout writer.}
+\label{tab:history}
+\small
+\begin{tabularx}{\linewidth}{@{}lY r@{}}
+\toprule
+Revision & Behavior tested & Tests \\
+\midrule
+\sha{cfa51ae} & Find direct, scoped, and computed references & 4 \\
+\sha{f1b087c} & Restrict findings to package metadata & 5 \\
+\sha{9c46d52} & Preview deletions and preserve the input & 12 \\
+\sha{15d24cf} & Scan the tracked checkout without writing & 16 \\
+\sha{79033bd} & Apply a complete plan to a clean checkout & 21 \\
+\sha{a90b426} & Recognize additional builders and check bindings & 27 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Later, the upstream comparison turned up the opposite problem. Real packages
+relied on additional builders and functions that return package sets, so the
+test suite grew to cover those patterns along with cases where local
+bindings make an edit unsafe. A separate checkout test dropped a broken file
+at the end and verified that an earlier valid file stayed untouched. Taken
+together, those tests made it much easier to separate simply finding more
+entries from making edits I could actually trust.
+
+I used OpenAI Codex to help implement the CLI, write tests, run the upstream
+comparisons, and draft this paper. I reviewed the code, ran
+\verb|cargo test --locked|, reproduced the original dry run and apply for
+PR \pr{594668}, and used a separate agent to cross-check the five-PR totals
+against the case data and upstream patches \cite{project}.
+
+\clearpage
+\section{Selection of upstream changes}
+\label{sec:cases}
+
+The first time I ran the editor on a real removal (PR \pr{594668}), it
+scanned 45,632 Nix files and came back with zero edits. Upstream had dropped
+\code{twey} from 24 package lists. My tool flagged two for review and said
+nothing about the other 22 \cite{twey,baseline}. That result made me want to
+measure how much work the editor actually saved.
+
+I used commit \sha{2f989d3} as a baseline since it could already edit a
+checkout. The October prototype only reported matches, so its automatic
+removal count would always be zero even if it caught every entry. Starting
+from a working editor let me see what changed once I taught it to recognize
+more package forms.
+
+For the comparison, I took the original \code{twey} change and paired it
+with four other merged, non-backport removals from around the same time, all
+picked before I changed the recognition rules
+\cite{twey,sugar,byte,matteo,bhankas,coverage}. Since \code{twey} directly
+shaped those changes, I also looked at the other four on their own. The
+revised tool handled 32 of their 43 memberships. None were held out as a
+blind test. Table~\ref{tab:inputs} identifies each revision.
+
+\begin{table}[htbp]
+\caption{Historical inputs. Each head identifies the upstream change.
+Moving back the listed number of first-parent steps gives the starting
+tree. The links open full commit identifiers, also recorded in the replay
+instructions \cite{coverage}.}
+\label{tab:inputs}
+\small
+\begin{tabularx}{\linewidth}{@{}l Y l r r@{}}
+\toprule
+PR & Handle & Head & Steps & Nix files \\
+\midrule
+\pr{594668} & \code{twey} & \uphead{d02bcb2965c8354d96d8d4f8d1b1b0fd49ba0738}{d02bcb29} & 1 & 45,632 \\
+\pr{594451} & \code{sugar700} & \uphead{6f6dbe9a6e622e9d5a09712f3ca6bfd573ac0c51}{6f6dbe9a} & 1 & 45,726 \\
+\pr{591423} & \code{byteflavour} & \uphead{395bb5ec3aea521fa9bff963d53f08a6cbe33719}{395bb5ec} & 1 & 45,613 \\
+\pr{585140} & \code{matteopacini} & \uphead{e01f1c11a7d8c0664b1f4f7895ebc733db95bb6c}{e01f1c11} & 1 & 45,326 \\
+\pr{584338} & \code{bhankas} & \uphead{5fc035820988e88936e37130b5082150d228153b}{5fc03582} & 2 & 45,377 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+I counted one appearance of the departing maintainer in a package's
+maintainer list as a single membership. I left out the central registry,
+NixOS modules and tests, and changes to other people's entries. The awkward
+edge case was \code{glas}. Upstream deleted the entire package
+\cite{bhankas}. The CLI removed the membership but kept the package.
+Counting that entry gives 55 of 67 automatic removals. Dropping it gives 54
+of 66 \cite{data}.
+
+\clearpage
+\section{Coverage measures and validation}
+\label{sec:measures}
+
+I needed a way to catch the cases the program never mentioned at all. To
+build the expected list, I compared the package lists before and after each
+human patch. Each row records the file path, original line number, member
+text and exported package attribute \cite{data}. The December 9 comparison used
+release builds of \sha{2f989d3} and \sha{a90b426} with Rust 1.85.1 and
+locked dependencies \cite{coverage}. Both versions scanned the same clean
+checkout from right before each patch. Matching their reports against those
+entries made every silent miss show up.
+
+Each entry fell into one of three groups. An automatic removal (\(A\)) meant
+the tool proposed deleting the member. A review (\(R\)) meant it found the
+expression and left the call to a person. A miss (\(M\)) meant the
+membership appeared in the patch but nowhere in the report. With
+\(N=A+R+M\), I calculated two measures.
+\[
+  C_{\mathrm{automatic}}=\frac{A}{N},
+  \qquad
+  C_{\mathrm{reported}}=\frac{A+R}{N}.
+\]
+
+Out of 67 memberships, the updated tool proposed 55 removals and flagged one
+more, giving \(55/67\) automatic coverage and \(56/67\) reported coverage,
+with 11 misses. I also had to check for proposals outside the expected set,
+since high coverage could hide wrong edits elsewhere.
+
+\keyline{Source check.} When I repeated the full five-PR comparison, I
+applied the updated editor's proposals and ran the scanner again. The
+changed paths had to match the proposals and the Git index had to stay
+clean. I compared each edited file byte for byte with the original minus
+the labeled member. This checked that comments and spacing stayed intact.
+Nix 2.24.14 parsed the edited files in the original experiment
+\cite{coverage}. Even so, a valid file could have lost the wrong person.
+
+\keyline{Value check.} I asked Nix for the maintainer lists before and after
+the edit, \(L\) and \(L'\). For a deletion, the target registry record
+\(t\) had to be present at the start and the expected result was
+\[
+  L' = [\,m \mid m\text{ occurs in }L,\ m\ne t\,].
+\]
+
+Everyone else had to stay in order, including any repeated entries.
+Untouched lists had to stay identical (\(L'=L\)). I ran the check against
+both \code{x86\_64-linux} and \code{aarch64-darwin} package sets, since a
+package can expose different lists depending on the system. I evaluated
+just the metadata without building the packages. Each membership had to
+be visible before editing on at least one system.
+
+\clearpage
+\section{A worked example with \texttt{glfw3}}
+\label{sec:trace}
+
+In the \code{glfw3} patch for PR \pr{594668}, Git showed deleted lines with
+both \code{Scrumplex} and \code{twey}. Checking the replacement line cleared
+up what happened. The author had collapsed the list onto one line
+\cite{twey}.
+
+\begin{lstlisting}
+maintainers = with lib.maintainers; [ Scrumplex ];
+\end{lstlisting}
+
+Only \code{twey} had been removed. Counting every name on a deleted line
+would have counted \code{Scrumplex} too.
+
+I used line 112 in the
+\href{https://github.com/NixOS/nixpkgs/blob/332be32d7d0c4a8958a51915e145e99171b16107/pkgs/by-name/gl/glfw3/package.nix\#L110-L113}{parent
+version} of \file{pkgs/by-name/gl/glfw3/package.nix} to locate the four
+bytes spelling \code{twey} \cite{data}. The editor could strip just those
+bytes while leaving the old indentation and line breaks untouched. The human
+patch and the tool ended up with different formatting, even though both left
+the same maintainer behind.
+
+The exported name \code{glfw3} let the evaluation ask Nix what a package
+user would see. First, the check required the original list to contain
+\code{twey}'s registry record, and then it compared the new list against the
+original with that record filtered out. In the expression below, adapted
+from the replay instructions \cite{coverage}, the two paths point to the
+same revision before and after apply.
+
+\begin{lstlisting}[belowskip=6pt]
+let
+  load = path: import path { system = "x86_64-linux"; };
+  before = load ./before;
+  after = load ./after;
+  original = before.glfw3.meta.maintainers;
+  target = before.lib.maintainers.twey;
+in
+assert builtins.elem target original;
+after.glfw3.meta.maintainers
+  == builtins.filter (m: m != target) original
+\end{lstlisting}
+
+Without that first assertion, an unrelated package that never listed
+\code{twey} to begin with could pass just by staying untouched.

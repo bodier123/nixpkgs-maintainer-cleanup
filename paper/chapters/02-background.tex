@@ -1,0 +1,181 @@
+\chapter{Background and Related Work}
+\label{ch:background}
+
+\section{Package metadata in Nixpkgs}
+
+Nix is a language used to describe how software packages and systems are
+constructed. Nixpkgs is a large collection of such descriptions. Earlier
+work on Nix explains the role of explicit inputs in software deployment
+\cite{nix-deployment}. Dolstra and Löh describe how NixOS extends this
+approach to system configuration \cite{nixos}. For the present problem,
+the important consequence is that a package description is a program.
+A field that looks like data in one package can be a function result in
+another.
+
+A Nix \emph{attribute set} associates names with values. The Nixpkgs
+maintainer registry associates a handle with a record. A package can select
+one of these records through \code{lib.maintainers} and include it in its
+metadata \cite{maintainer-guide,nixpkgs-manual}. A handle in the source
+and a record in the evaluated list are two ways to identify the same
+membership. They support different checks.
+
+\begin{lstlisting}
+{ lib, stdenv }:
+stdenv.mkDerivation {
+  meta = {
+    maintainers = [ lib.maintainers.alice lib.maintainers.bob ];
+  };
+}
+\end{lstlisting}
+
+This shortened example omits the fields required to build a package.
+The first line declares a function that takes a set containing \code{lib}
+and \code{stdenv}. The body calls a builder with another set. Within it,
+the path from \code{meta} to \code{maintainers} identifies the list of
+interest. A definition written as \code{meta.maintainers = [~...~];}
+can express the same nesting.
+
+If Alice leaves, a reviewer expects Bob's membership to survive in place.
+Deleting the registry record first would make references harder to evaluate.
+The experiment therefore keeps the registry intact while checking the
+package edits. It uses the record from that registry as the value to
+compare against.
+
+\section{Name resolution in Nix}
+\label{sec:binding}
+
+In Nix, the \code{with} expression brings a set of names into scope so an
+author can write a shorter list. The expression \code{with lib.maintainers; [ alice ]}
+looks up \code{alice} in the maintainer set if no explicit binding takes
+priority. The Nix scoping rules give explicit bindings from functions,
+\code{let} expressions, and recursive attribute sets precedence over names
+introduced by \code{with} \cite{nix-language,nix-scope}.
+
+\begin{figure}[htbp]
+\begin{lstlisting}
+# A. The local name is unrelated to the list.
+let version = "1.0"; in
+  with lib.maintainers; [ alice bob ]
+
+# B. The local name changes the first member.
+let alice = lib.maintainers.carol; in
+  with lib.maintainers; [ alice bob ]
+\end{lstlisting}
+\caption{Two expressions with identical list text. Given the usual registry
+and no other competing bindings, the first list contains Alice and Bob. The
+second contains Carol and Bob. These are illustrative expressions, separate
+from the measured packages.}
+\label{fig:binding}
+\end{figure}
+
+An editor that selected the first \code{alice} token inside each list
+in Figure~\ref{fig:binding} would produce two well-formed expressions.
+It would also remove Carol in the second case. Rechecking the grammar
+after an edit cannot detect that mistake. Even a fully spelled
+\code{lib.maintainers.alice} depends on what the enclosing program
+means by \code{lib}.
+
+Nixpkgs often supplies a package function's parameters through
+\code{callPackage}, which selects arguments by name and allows overrides
+\cite{callpackage}. Requiring a parameter named \code{lib} gives the
+editor useful evidence of that convention. It cannot establish the
+identity of a value that a caller supplies at run time. This distinction
+places a limit on every automatic decision in the project.
+
+The same issue arises with builders. A nested function can receive a
+parameter called \code{stdenv}, or a local binding can replace the outer
+one. Whether such a change matters depends on which names the candidate
+edit relies on. That observation is the basis of the scope check in
+Section~\ref{sec:guard}.
+
+\section{Package builders and metadata definitions}
+
+A builder takes a package description as input. The
+\code{stdenv.mkDerivation} interface supports a direct set of attributes
+and a function that produces one \cite{nixpkgs-manual}. In the latter
+form the argument conventionally named \code{finalAttrs} lets the package
+refer to its final attributes. The maintainer field may remain entirely
+literal inside that function.
+
+\begin{table}[htbp]
+\caption{Three ways to reach a maintainer list. Each shortened example
+shows which node a syntax traversal must inspect after the call.}
+\label{tab:shapes}
+\small
+\begin{tabularx}{\linewidth}{@{}Y p{.34\linewidth}@{}}
+\toprule
+Source shape & Path to the list \\
+\midrule
+\code{stdenv.mkDerivation \{} \newline
+\quad\code{meta.maintainers = [ ... ];} \newline\code{\}}
+& The argument is a set with one dotted definition. \\
+\addlinespace
+\code{stdenv.mkDerivation (finalAttrs: \{} \newline
+\quad\code{meta = \{ maintainers = [ ... ]; \};} \newline\code{\})}
+& The argument is a function. Its body contains the set and a nested metadata set. \\
+\addlinespace
+\code{buildPythonPackage \{} \newline
+\quad\code{meta = sharedMeta;} \newline\code{\}}
+& The argument is a set. The list, if any, is defined elsewhere. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The first two examples in Table~\ref{tab:shapes} differ by a small
+number of syntax nodes. An editor can descend through them without
+computing a package's version, dependencies, or build instructions.
+The third asks a different question. If the editor follows
+\code{sharedMeta} and changes its definition, which other packages will
+see that change? Answering this requires knowing the consumers of a
+value, potentially across several files.
+
+This difference suggests a practical way to extend a small editor.
+Recognizing more complete builder names and another local argument shape
+can bring more literal lists into reach. Following arbitrary references
+would also enlarge the part of the program whose behavior the editor has
+to understand. I chose to keep the decision local and measure what that
+choice costs against the upstream changes.
+
+\section{Source transformation and historical evidence}
+
+\keyline{Structural matching.}
+Padioleau and colleagues used semantic patches to describe recurring
+changes to Linux device drivers \cite{coccinelle}. A useful lesson for
+this project is that many different files can share the same maintenance
+operation. Describing the operation once still requires rules about where
+it applies. For a package cleanup, a field called \code{maintainers}
+under an unrelated attribute is a particularly convincing false match.
+
+Van Tonder and Le Goues developed an approach to lightweight structural
+matching and rewriting across programming languages
+\cite{comby}. Structural matching can distinguish surrounding delimiters
+and expression boundaries that defeat simple text substitution.
+Figure~\ref{fig:binding} identifies an additional question for Nix.
+Once the editor has located the right list, it must decide which binding
+a member could denote. This project uses a Nix parser and a small set of
+language-specific checks for that step.
+
+\keyline{Preserving layout.}
+De Jonge and Visser examine how to preserve existing layout when
+transformations reconstruct source code \cite{layout}. A deletion
+admits a simpler option. If the list item has a known start and end
+offset, the editor can reuse every byte outside that interval. This
+avoids a decision about the indentation and line breaking of unrelated
+expressions. In exchange, it leaves the indentation of a removed item
+behind. Section~\ref{sec:checks} measures this consequence in the
+historical patches.
+
+\keyline{Using recorded changes.}
+The Defects4J project demonstrates the value of fixing program revisions,
+isolating a change, and making the conditions of an experiment reproducible
+\cite{defects}. A maintainer removal is a maintenance decision, and a PR
+may include several other decisions. A human patch therefore needs an
+explicit interpretation before it can serve as a reference. I isolate
+the package memberships in each patch, record the parent lines, and
+compare the editor's output with those labels.
+
+These strands of work motivate three separate questions for every edit.
+Did the program locate the right construct? Did it preserve the source
+outside the chosen item? Did the package expose the intended list after
+the edit? A single comparison of complete patch files would conflate all
+three.
